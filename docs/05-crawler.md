@@ -26,6 +26,7 @@ Run as `npm run crawler -- <command>`:
 | `crawl`    | process pending jobs (all kinds, or `--kind TICKS`), respecting guards                                                                                                                              |
 | `work`     | long-running worker: polls `CrawlControl`, processes jobs while `RUNNING`, obeys guards and schedule, writes a heartbeat (`--autostart` sets `RUNNING` at launch, for use before the web UI exists) |
 | `clean`    | parse raw files into `Tick` + `QualityReport` (no network; see `06`)                                                                                                                                |
+| `candles`  | rebuild `Candle` from `Tick` for `--tf M1/M5/M15/H1` (default: all four), Tehran-aligned buckets                                                                                                    |
 | `quality`  | print/export coverage report                                                                                                                                                                        |
 | `status`   | queue counts, rate, ETA, disk usage                                                                                                                                                                 |
 

@@ -70,6 +70,25 @@ the course report: what is missing, why (site returned nothing, errors, mismatch
 
 Export a CSV/markdown summary to `data/exports/` for the report.
 
+## As built (Step 5)
+
+`npm run crawler -- clean [--from --to --insCode --limit] [--dry-run]` takes every `TICKS` raw file
+whose `(insCode, date)` has an `Instrument` row and, per contract-day, runs **one transaction**:
+delete that day's `Tick` rows → `COPY` the cleaned rows → upsert the `QualityReport` row. Re-running
+the cleaner is the normal way to change a validation rule; `--dry-run` reports what it would write.
+
+- `Tick.seq` is the 0-based position **inside the same Tehran second**, in ascending `nTran` order
+  (a row without `nTran` keeps its reverse-of-API position rather than a guess). With `ts` it forms
+  the primary key, so two trades in one second stay distinct and ordered.
+- `QualityReport.notes` holds a JSON object `{"notes": string[], "rejected": {reason: count}}`
+  written by `encodeQualityNotes()`. Readers must also accept a plain sentence, because `MISSING_RAW`
+  rows are written from SQL. Storing the per-reason counts is what lets `quality` report the
+  breakdown the course asks for without re-reading the raw files.
+- A raw body that will not parse keeps its file (raw is sacred) and is reported `PARSE_ERROR`; a day
+  with ticks but no `DailyBar` row is `NO_DAILY`, never an assumed match.
+- `npm run crawler -- quality` prints the aggregate that the `/quality` page shows and writes
+  `quality-summary.md` + `quality-gaps.csv` into `EXPORT_DIR` (`data/exports/`, gitignored).
+
 ## Unified sequence (Excellent level)
 
 ### Working definitions (confirm with the TA)
@@ -89,6 +108,12 @@ candles in the table, let the UI decide whether to draw gaps).
 Sketch (Postgres): `date_bin('5 minutes', ts, TIMESTAMPTZ '2000-01-01 00:00:00+03:30')` for bucket
 alignment, `first(price ORDER BY ts, seq)` / `last(...)` via `array_agg` or window functions, `max`,
 `min`, `sum(volume)`, `count(*)`.
+
+As built (`npm run crawler -- candles [--tf M5] [--from --to --insCode] [--dry-run]`): the `+03:30`
+origin is what makes an hourly bucket open at 10:00 Tehran (06:30 UTC); `open`/`close` come from
+`DISTINCT ON (... ORDER BY ts, seq)` so the same-second `seq` decides, and the range is deleted
+before the insert so a re-clean cannot leave a stale candle behind. With no `--tf` it builds all four
+timeframes. Candles are derived data: dropping them and rebuilding is always safe.
 
 ### Last known premium
 

@@ -214,9 +214,16 @@ model Candle {
   The cleaner guarantees the instrument exists. If a FK is wanted for the report, add it via raw SQL
   migration and measure the cost.
 - **Primary key `(instrumentId, ts, seq)`** gives time-range scans per contract and uniqueness. `seq`
-  is the ascending `nTran` from `tradeHistory` (1 = first trade of the day). Same-second trades are
-  distinct `nTran` values. `canceled` is not stored; no non-zero example exists yet, so the cleaner
+  is the cleaner's **0-based position inside one Tehran second**, assigned after sorting the rows by
+  ascending `nTran` (1 = first trade of the day; a row with no `nTran` keeps its reverse-of-API
+  position instead of a guess). It is not `nTran` itself, which is stored separately in `tranNo`.
+  `canceled` is not stored; no non-zero example exists yet, so the cleaner
   must record any it sees in `QualityReport.notes` rather than silently drop or keep them.
+- **`QualityReport.notes` is JSON** (`{"notes": [...], "rejected": {reason: count}}`) so the rejected
+  breakdown is queryable without re-reading raw files. Rows written straight from SQL
+  (`MISSING_RAW`) hold a plain sentence, so readers must accept both — see `decodeQualityNotes()`.
+- **`Candle.bucketStart`** is stored in UTC but computed in **Tehran wall-clock** buckets, so an H1
+  candle starts at 10:00 Tehran = 06:30Z. Candles are derived from `Tick` and can always be rebuilt.
 - **Partitioning** (monthly) is _optional_; Prisma does not manage it. Add only if queries or
   maintenance become slow, via a raw SQL migration, and document it here.
 - **Last known premium** is a query pattern, not a table (see `06-cleaning-quality.md`).

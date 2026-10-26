@@ -5,6 +5,7 @@ export type CliFlags = {
   limit?: number;
   insCode?: string;
   kind?: string;
+  tf?: string;
   offline: boolean;
   dryRun: boolean;
   ignoreMarketHours: boolean;
@@ -45,6 +46,9 @@ export function parseFlags(argv: string[]): CliFlags {
       i += 1;
     } else if (token === "--kind" && next) {
       flags.kind = next;
+      i += 1;
+    } else if (token === "--tf" && next) {
+      flags.tf = next;
       i += 1;
     } else if (token === "--offline") flags.offline = true;
     else if (token === "--dry-run") flags.dryRun = true;

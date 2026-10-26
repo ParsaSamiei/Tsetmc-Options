@@ -51,6 +51,8 @@ import { snapshot } from "./log";
 import { cleanTicks } from "./clean";
 import { openPool } from "./copy";
 import { collectQuality, qualityGapCsv, qualityMarkdown } from "./quality";
+import { buildCandles, dayBounds } from "./candles";
+import { isTimeframe, TIMEFRAMES } from "@/lib/candles";
 
 const HELP = `tsetmc-options crawler
 
@@ -546,6 +548,27 @@ async function cmdQuality(): Promise<void> {
   });
 }
 
+async function cmdCandles(): Promise<void> {
+  const flags = parseFlags(process.argv.slice(2));
+  const tf = (flags.tf ?? "M5").toUpperCase();
+  if (!isTimeframe(tf)) {
+    throw new Error(`--tf must be one of ${TIMEFRAMES.join(", ")}`);
+  }
+  const bounds = dayBounds(flags.from, flags.to);
+  const summaries = [];
+  for (const timeframe of flags.tf ? [tf] : TIMEFRAMES) {
+    summaries.push(
+      await buildCandles(prisma, {
+        timeframe,
+        dryRun: flags.dryRun,
+        insCode: flags.insCode,
+        ...bounds,
+      }),
+    );
+  }
+  printJson({ command: "candles", dryRun: flags.dryRun, summaries });
+}
+
 async function cmdStatus(): Promise<void> {
   const config = env();
   const control = await readControl(prisma);
@@ -580,6 +603,7 @@ async function main(): Promise<void> {
     else if (flags.command === "work") await cmdWork();
     else if (flags.command === "clean") await cmdClean();
     else if (flags.command === "quality") await cmdQuality();
+    else if (flags.command === "candles") await cmdCandles();
     else if (flags.command === "status") await cmdStatus();
     else if (flags.command === "report") printJson(fixtureRegistryReport());
     else {
