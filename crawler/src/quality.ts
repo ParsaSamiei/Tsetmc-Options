@@ -1,0 +1,413 @@
+import type { PrismaClient } from "@prisma/client";
+import { jalaliYearOf } from "@/lib/jalali";
+import { decodeQualityNotes, sumRejected } from "@/lib/qualityNotes";
+import { type RejectReason } from "@/lib/clean";
+
+export type GapRow = {
+  symbol: string;
+  insCode: string;
+  date: string;
+  status: string;
+  ticksParsed: number;
+  ticksRejected: number;
+  dailyTradeCount: number | null;
+  matchRatio: number | null;
+  notes: string;
+};
+
+export type YearCoverage = {
+  jalaliYear: number;
+  contracts: number;
+  contractsCovered: number;
+};
+
+export type QualityMetrics = {
+  generatedAt: string;
+  statusDays: Record<string, number>;
+  reportRows: number;
+  tradingDays: number;
+  tradingDaysWithRaw: number;
+  dayCoverageRatio: number | null;
+  daysWithTicks: number;
+  ticksTotal: number;
+  tickInstruments: number;
+  comparedDays: number;
+  daysAtOrAbove98: number;
+  excellentRatio: number | null;
+  rejectedRate: number | null;
+  rejectedByReason: Record<RejectReason, number>;
+  underlyingTotal: number;
+  underlyingsRepresented: number;
+  coverageByJalaliYear: YearCoverage[];
+  checks: {
+    allUnderlyingsRepresented: boolean;
+    dayCoverageAtLeast98: boolean;
+    excellentAtLeast98: boolean;
+    expiredContractsCovered: boolean;
+  };
+  gaps: GapRow[];
+  gapTotal: number;
+};
+
+/** Days the daily file says were traded; `withRaw` is the honest numerator for coverage. */
+async function dayCoverage(
+  prisma: PrismaClient,
+): Promise<{ tradingDays: number; tradingDaysWithRaw: number }> {
+  const rows = await prisma.$queryRaw<
+    { trading_days: bigint; with_raw: bigint }[]
+  >`
+    SELECT count(*)::bigint AS trading_days,
+           count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM "RawFile" r
+             WHERE r."kind" = 'TICKS' AND r."insCode" = i."insCode" AND r."date" = d."date"
+           ))::bigint AS with_raw
+    FROM "DailyBar" d
+    JOIN "Instrument" i ON i."id" = d."instrumentId"
+    WHERE d."tradeCount" > 0
+  `;
+  return {
+    tradingDays: Number(rows[0]?.trading_days ?? 0),
+    tradingDaysWithRaw: Number(rows[0]?.with_raw ?? 0),
+  };
+}
+
+async function tickTotals(
+  prisma: PrismaClient,
+): Promise<{ total: number; instruments: number }> {
+  const rows = await prisma.$queryRaw<{ total: bigint; instruments: bigint }[]>`
+    SELECT count(*)::bigint AS total,
+           count(DISTINCT "instrumentId")::bigint AS instruments
+    FROM "Tick"
+  `;
+  return {
+    total: Number(rows[0]?.total ?? 0),
+    instruments: Number(rows[0]?.instruments ?? 0),
+  };
+}
+
+async function rejectedByReason(
+  prisma: PrismaClient,
+): Promise<Record<RejectReason, number>> {
+  const rows = await prisma.$queryRaw<{ notes: string | null }[]>`
+    SELECT notes FROM "QualityReport" WHERE "ticksRejected" > 0
+  `;
+  return sumRejected(rows.map((row) => decodeQualityNotes(row.notes)));
+}
+
+async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
+  const rows = await prisma.$queryRaw<
+    { expiry: Date | null; covered: boolean }[]
+  >`
+    SELECT i."expiry", EXISTS (
+      SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id"
+    ) AS covered
+    FROM "Instrument" i
+    WHERE i."expiry" IS NOT NULL
+  `;
+  const byYear = new Map<number, YearCoverage>();
+  for (const row of rows) {
+    if (!row.expiry) continue;
+    const year = jalaliYearOf(row.expiry);
+    const entry = byYear.get(year) ?? {
+      jalaliYear: year,
+      contracts: 0,
+      contractsCovered: 0,
+    };
+    entry.contracts += 1;
+    if (row.covered) entry.contractsCovered += 1;
+    byYear.set(year, entry);
+  }
+  return [...byYear.values()].sort((a, b) => b.jalaliYear - a.jalaliYear);
+}
+
+async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
+  const rows = await prisma.$queryRaw<
+    {
+      symbol: string;
+      ins_code: string;
+      date: Date;
+      status: string;
+      ticks_parsed: number;
+      ticks_rejected: number;
+      daily_trade_count: number | null;
+      match_ratio: number | null;
+      notes: string | null;
+    }[]
+  >`
+    SELECT i."symbol", i."insCode", q."date", q.status::text AS status,
+           q."ticksParsed" AS ticks_parsed, q."ticksRejected" AS ticks_rejected,
+           q."dailyTradeCount" AS daily_trade_count, q."matchRatio" AS match_ratio,
+           q."notes"
+    FROM "QualityReport" q
+    JOIN "Instrument" i ON i."id" = q."instrumentId"
+    WHERE q.status <> 'OK'
+    ORDER BY q."date" DESC, q."dailyTradeCount" DESC NULLS LAST
+    LIMIT ${limit}
+  `;
+  return rows.map((row) => ({
+    symbol: row.symbol,
+    insCode: row.ins_code,
+    date: row.date.toISOString().slice(0, 10),
+    status: row.status,
+    ticksParsed: row.ticks_parsed,
+    ticksRejected: row.ticks_rejected,
+    dailyTradeCount: row.daily_trade_count,
+    matchRatio: row.match_ratio,
+    notes: decodeQualityNotes(row.notes).notes.join("; "),
+  }));
+}
+
+/**
+ * Everything the `/quality` page and the `quality` CLI show, computed from the database only.
+ * Ratios are `null` when there is nothing to divide by, never reported as 100%.
+ */
+export async function collectQuality(
+  prisma: PrismaClient,
+  opts: { gapLimit?: number } = {},
+): Promise<QualityMetrics> {
+  const gapLimit = opts.gapLimit ?? 2000;
+  const statusRows = await prisma.$queryRaw<{ status: string; days: bigint }[]>`
+    SELECT status::text AS status, count(*)::bigint AS days
+    FROM "QualityReport"
+    GROUP BY status
+  `;
+  const statusDays: Record<string, number> = {};
+  let reportRows = 0;
+  for (const row of statusRows) {
+    statusDays[row.status] = Number(row.days);
+    reportRows += Number(row.days);
+  }
+
+  const aggregate = await prisma.$queryRaw<
+    {
+      parsed: bigint;
+      rejected: bigint;
+      compared: bigint;
+      passed: bigint;
+      days_with_ticks: bigint;
+    }[]
+  >`
+    SELECT coalesce(sum("ticksParsed"), 0)::bigint AS parsed,
+           coalesce(sum("ticksRejected"), 0)::bigint AS rejected,
+           count(*) FILTER (WHERE "matchRatio" IS NOT NULL)::bigint AS compared,
+           count(*) FILTER (WHERE "matchRatio" >= 0.98)::bigint AS passed,
+           count(*) FILTER (WHERE "ticksParsed" > 0)::bigint AS days_with_ticks
+    FROM "QualityReport"
+  `;
+  const totals = aggregate[0] ?? {
+    parsed: 0n,
+    rejected: 0n,
+    compared: 0n,
+    passed: 0n,
+    days_with_ticks: 0n,
+  };
+  const parsed = Number(totals.parsed);
+  const rejected = Number(totals.rejected);
+  const compared = Number(totals.compared);
+  const passed = Number(totals.passed);
+
+  const days = await dayCoverage(prisma);
+  const ticks = await tickTotals(prisma);
+  const underlyings = await prisma.$queryRaw<
+    { total: bigint; represented: bigint }[]
+  >`
+    SELECT (SELECT count(*) FROM "Underlying")::bigint AS total,
+           (SELECT count(DISTINCT i."underlyingId")
+              FROM "QualityReport" q
+              JOIN "Instrument" i ON i."id" = q."instrumentId"
+             WHERE q.status = 'OK' AND i."underlyingId" IS NOT NULL)::bigint AS represented
+  `;
+  const byReason = await rejectedByReason(prisma);
+  const coverageByJalaliYear = await jalaliCoverage(prisma);
+  const gaps = await gapRows(prisma, gapLimit);
+  const gapTotalRows = await prisma.$queryRaw<{ count: bigint }[]>`
+    SELECT count(*)::bigint AS count FROM "QualityReport" WHERE status <> 'OK'
+  `;
+
+  const underlyingTotal = Number(underlyings[0]?.total ?? 0);
+  const underlyingsRepresented = Number(underlyings[0]?.represented ?? 0);
+  const dayCoverageRatio =
+    days.tradingDays === 0 ? null : days.tradingDaysWithRaw / days.tradingDays;
+  const excellentRatio = compared === 0 ? null : passed / compared;
+  const expired = coverageByJalaliYear.filter((row) => row.jalaliYear <= 1403);
+  const expiredCovered = expired.reduce(
+    (sum, row) => sum + row.contractsCovered,
+    0,
+  );
+
+  return {
+    generatedAt: new Date().toISOString(),
+    statusDays,
+    reportRows,
+    tradingDays: days.tradingDays,
+    tradingDaysWithRaw: days.tradingDaysWithRaw,
+    dayCoverageRatio,
+    daysWithTicks: Number(totals.days_with_ticks),
+    ticksTotal: ticks.total,
+    tickInstruments: ticks.instruments,
+    comparedDays: compared,
+    daysAtOrAbove98: passed,
+    excellentRatio,
+    rejectedRate:
+      parsed + rejected === 0 ? null : rejected / (parsed + rejected),
+    rejectedByReason: byReason,
+    underlyingTotal,
+    underlyingsRepresented,
+    coverageByJalaliYear,
+    checks: {
+      allUnderlyingsRepresented:
+        underlyingTotal > 0 && underlyingsRepresented === underlyingTotal,
+      dayCoverageAtLeast98: (dayCoverageRatio ?? 0) >= 0.98,
+      excellentAtLeast98: (excellentRatio ?? 0) >= 0.98,
+      expiredContractsCovered:
+        expired.length > 0 &&
+        expiredCovered === expired.reduce((s, r) => s + r.contracts, 0),
+    },
+    gaps,
+    gapTotal: Number(gapTotalRows[0]?.count ?? 0),
+  };
+}
+
+function pct(value: number | null): string {
+  return value === null ? "n/a (no data yet)" : `${(value * 100).toFixed(2)}%`;
+}
+
+function csvRow(values: (string | number | null)[]): string {
+  return values
+    .map((value) => {
+      const text = value === null ? "" : String(value);
+      return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    })
+    .join(",");
+}
+
+export function qualityMarkdown(metrics: QualityMetrics): string {
+  const lines: string[] = [];
+  lines.push("# Data quality summary");
+  lines.push("");
+  lines.push(`Generated ${metrics.generatedAt} from the crawl database.`);
+  lines.push("");
+  lines.push("## Headline metrics");
+  lines.push("");
+  lines.push("| Metric | Value |");
+  lines.push("| ------ | ----- |");
+  lines.push(
+    `| Ticks stored | ${metrics.ticksTotal} across ${metrics.tickInstruments} contracts |`,
+  );
+  lines.push(
+    `| Trading days with a raw tick file | ${metrics.tradingDaysWithRaw} / ${metrics.tradingDays} (${pct(metrics.dayCoverageRatio)}) |`,
+  );
+  lines.push(
+    `| Days at or above 0.98 match ratio | ${metrics.daysAtOrAbove98} / ${metrics.comparedDays} (${pct(metrics.excellentRatio)}) |`,
+  );
+  lines.push(`| Days with at least one tick | ${metrics.daysWithTicks} |`);
+  lines.push(
+    `| Rejected tick rate | ${pct(metrics.rejectedRate)} (${
+      Object.entries(metrics.rejectedByReason)
+        .filter(([, count]) => count > 0)
+        .map(([reason, count]) => `${reason}=${count}`)
+        .join(", ") || "no rejections"
+    }) |`,
+  );
+  lines.push(
+    `| Underlyings with OK days | ${metrics.underlyingsRepresented} / ${metrics.underlyingTotal} |`,
+  );
+  lines.push("");
+  lines.push("## Status breakdown");
+  lines.push("");
+  lines.push("| Status | Contract-days |");
+  lines.push("| ------ | ------------- |");
+  for (const [status, days] of Object.entries(metrics.statusDays)) {
+    lines.push(`| ${status} | ${days} |`);
+  }
+  lines.push(
+    `| (no report row) | ${metrics.tradingDays - metrics.reportRows} |`,
+  );
+  lines.push("");
+  lines.push("## Coverage by expiry (Jalali year)");
+  lines.push("");
+  lines.push("| Year | Contracts | With at least one tick |");
+  lines.push("| ---- | --------- | ---------------------- |");
+  for (const row of metrics.coverageByJalaliYear) {
+    lines.push(
+      `| ${row.jalaliYear} | ${row.contracts} | ${row.contractsCovered} |`,
+    );
+  }
+  lines.push("");
+  lines.push("## Course-level checks");
+  lines.push("");
+  lines.push(
+    `- Pass (every underlying represented): ${metrics.checks.allUnderlyingsRepresented ? "met" : "not met"}`,
+  );
+  lines.push(
+    `- Target (>=98% of trading days have raw ticks): ${metrics.checks.dayCoverageAtLeast98 ? "met" : "not met"}`,
+  );
+  lines.push(
+    `- Excellent (>=98% of compared days match): ${metrics.checks.excellentAtLeast98 ? "met" : "not met"}`,
+  );
+  lines.push(
+    `- Expired 1402-1403 contracts covered: ${metrics.checks.expiredContractsCovered ? "met" : "not met"}`,
+  );
+  lines.push("");
+  lines.push("## Known gaps");
+  lines.push("");
+  if (metrics.reportRows === 0) {
+    lines.push(
+      "Nothing has been cleaned yet, so there are no quality rows to judge. Run `npm run crawler -- clean` after a crawl.",
+    );
+  } else if (metrics.gapTotal === 0) {
+    lines.push(
+      "No contract-day is flagged; nothing is missing in the current dataset.",
+    );
+  } else {
+    lines.push(
+      `${metrics.gapTotal} contract-days are flagged non-OK. The 20 largest by daily trade count:`,
+    );
+    lines.push("");
+    lines.push(
+      "| Contract | Date | Status | Ticks | Daily count | Ratio | Note |",
+    );
+    lines.push(
+      "| -------- | ---- | ------ | ----- | ----------- | ----- | ---- |",
+    );
+    for (const gap of metrics.gaps.slice(0, 20)) {
+      lines.push(
+        `| ${gap.symbol} | ${gap.date} | ${gap.status} | ${gap.ticksParsed} | ${gap.dailyTradeCount ?? "-"} | ${
+          gap.matchRatio === null ? "-" : gap.matchRatio.toFixed(4)
+        } | ${gap.notes.replace(/\|/g, "/") || "-"} |`,
+      );
+    }
+  }
+  lines.push("");
+  return `${lines.join("\n")}\n`;
+}
+
+export function qualityGapCsv(metrics: QualityMetrics): string {
+  const header = csvRow([
+    "symbol",
+    "insCode",
+    "date",
+    "status",
+    "ticksParsed",
+    "ticksRejected",
+    "dailyTradeCount",
+    "matchRatio",
+    "notes",
+  ]);
+  return `${[
+    header,
+    ...metrics.gaps.map((gap) =>
+      csvRow([
+        gap.symbol,
+        gap.insCode,
+        gap.date,
+        gap.status,
+        gap.ticksParsed,
+        gap.ticksRejected,
+        gap.dailyTradeCount,
+        gap.matchRatio,
+        gap.notes,
+      ]),
+    ),
+  ].join("\n")}\n`;
+}
