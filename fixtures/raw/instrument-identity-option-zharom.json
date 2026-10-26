@@ -1,0 +1,35 @@
+{
+  "instrumentIdentity": {
+    "sector": {
+      "dEven": 0,
+      "cSecVal": "68 ",
+      "lSecVal": "صندوق سرمايه گذاري قابل معامله"
+    },
+    "subSector": {
+      "dEven": 0,
+      "cSecVal": null,
+      "cSoSecVal": 6821,
+      "lSoSecVal": "صندوق هاي سرمايه گذاري اهرمي"
+    },
+    "cValMne": "0DE11",
+    "lVal18": "AHRM-O-14050729",
+    "cSocCSAC": "AHRM",
+    "lSoc30": "صندوق س سهامي كاريزما- اهرمي",
+    "yMarNSC": "NO",
+    "yVal": "311",
+    "insCode": "0",
+    "lVal30": "اختيارخ اهرم-28000-1405/07/29",
+    "lVal18AFC": "ضهرم7054",
+    "flow": 0,
+    "cIsin": "IRO9AHRM0E14",
+    "zTitad": 0.0,
+    "baseVol": 0,
+    "instrumentID": "IRO9AHRM0E11",
+    "cgrValCot": "3A",
+    "cComVal": "8",
+    "lastDate": 0,
+    "sourceID": 0,
+    "flowTitle": "",
+    "cgrValCotTitle": "-'"
+  }
+}

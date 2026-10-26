@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OptionType {
+  CALL
+  PUT
+}
+
+enum JobKind {
+  DISCOVER_DAY
+  INSTRUMENT_INFO
+  DAILY_HISTORY
+  TICKS
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  SKIPPED
+}
+
+enum QualityStatus {
+  OK
+  MISMATCH
+  MISSING_RAW
+  NO_DAILY
+  PARSE_ERROR
+}
+
+enum Timeframe {
+  M1
+  M5
+  M15
+  H1
+}
+
+enum CrawlDesiredState {
+  RUNNING
+  PAUSED
+}
+
+model Underlying {
+  id          Int          @id @default(autoincrement())
+  insCode     String       @unique
+  symbol      String
+  name        String?
+  instruments Instrument[]
+}
+
+model Instrument {
+  id            Int             @id @default(autoincrement())
+  insCode       String          @unique
+  symbol        String
+  name          String?
+  optionType    OptionType?
+  underlyingId  Int?
+  underlying    Underlying?     @relation(fields: [underlyingId], references: [id])
+  strike        Int?
+  expiry        DateTime?       @db.Date
+  contractSize  Int?
+  typeCode      String?
+  firstTradeDay DateTime?       @db.Date
+  lastTradeDay  DateTime?       @db.Date
+  createdAt     DateTime        @default(now())
+  dailyBars     DailyBar[]
+  quality       QualityReport[]
+  candles       Candle[]
+
+  @@index([underlyingId, expiry])
+}
+
+model DailyBar {
+  instrumentId Int
+  instrument   Instrument @relation(fields: [instrumentId], references: [id])
+  date         DateTime   @db.Date
+  priceFirst   Int?
+  priceLast    Int?
+  priceClose   Int?
+  priceHigh    Int?
+  priceLow     Int?
+  volume       BigInt?
+  tradeCount   Int?
+
+  @@id([instrumentId, date])
+  @@index([date])
+}
+
+model CrawlJob {
+  id         Int       @id @default(autoincrement())
+  key        String    @unique
+  kind       JobKind
+  insCode    String?
+  date       DateTime? @db.Date
+  status     JobStatus @default(PENDING)
+  attempts   Int       @default(0)
+  nextRunAt  DateTime  @default(now())
+  httpStatus Int?
+  lastError  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  finishedAt DateTime?
+
+  @@index([status, kind, nextRunAt])
+}
+
+model RawFile {
+  id         Int       @id @default(autoincrement())
+  kind       JobKind
+  insCode    String?
+  date       DateTime? @db.Date
+  path       String
+  bytes      Int
+  sha256     String
+  httpStatus Int
+  fetchedAt  DateTime  @default(now())
+
+  @@unique([kind, insCode, date])
+}
+
+model CrawlControl {
+  id            Int               @id
+  desiredState  CrawlDesiredState @default(PAUSED)
+  kinds         JobKind[]
+  blocked       Boolean           @default(false)
+  blockedReason String?
+  workerState   String?
+  currentJobKey String?
+  heartbeatAt   DateTime?
+  updatedAt     DateTime          @updatedAt
+}
+
+model Tick {
+  instrumentId Int
+  ts           DateTime @db.Timestamptz(0)
+  seq          Int
+  price        Int
+  volume       Int
+  tranNo       Int?
+
+  @@id([instrumentId, ts, seq])
+}
+
+model QualityReport {
+  instrumentId    Int
+  instrument      Instrument    @relation(fields: [instrumentId], references: [id])
+  date            DateTime      @db.Date
+  status          QualityStatus
+  ticksParsed     Int           @default(0)
+  ticksRejected   Int           @default(0)
+  dailyTradeCount Int?
+  matchRatio      Float?
+  notes           String?
+  computedAt      DateTime      @default(now())
+
+  @@id([instrumentId, date])
+  @@index([status])
+}
+
+model Candle {
+  instrumentId Int
+  instrument   Instrument @relation(fields: [instrumentId], references: [id])
+  timeframe    Timeframe
+  bucketStart  DateTime   @db.Timestamptz(0)
+  open         Int
+  high         Int
+  low          Int
+  close        Int
+  volume       BigInt
+  trades       Int
+
+  @@id([instrumentId, timeframe, bucketStart])
+}
