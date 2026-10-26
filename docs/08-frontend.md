@@ -1,0 +1,158 @@
+# Frontend
+
+Persian-only (RTL) UI inside the same Next.js app. Priority order: **correct and clear > fast >
+pretty**. Hard requirements for every page: **responsive** (phone to wide desktop), **optimized**
+(fast first load, no heavy work in the request path), and **skeleton loading states everywhere data
+appears**. Visual identity (palette, type scale, components) is defined in `12-design-system.md`.
+
+## Language and RTL rules
+
+- Root layout: `<html lang="fa" dir="rtl">`. No locale routing, no i18n library.
+- All UI strings live in one file `src/lib/fa.ts` (constants), not scattered in components.
+- Use Tailwind **logical properties** (`ms-*`, `me-*`, `ps-*`, `pe-*`, `text-start`, `start-0`) rather
+  than left/right, so RTL layouts are correct without hacks.
+- Persian font: **Vazirmatn, self-hosted** (font files in the repo, loaded via `next/font/local`).
+  Do **not** depend on Google Fonts or other external CDNs (they may be unreachable).
+- **Numbers**: show Persian digits in text and tables via `Intl.NumberFormat('fa-IR')`; use thousands
+  separators. Keep a single `formatNumber`/`formatPrice` helper.
+- **Dates**: show Jalali dates via `Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone:
+'Asia/Tehran' })`; no extra library needed. Keep one `formatJalali` helper in `src/lib/time.ts`.
+  Time of day shown in Tehran local time (HH:mm:ss).
+- API/URL/query values stay Gregorian ISO (`2025-03-21`); the UI converts at the edge. Date pickers
+  accept Jalali input and convert (build a small Jalali picker or use a month/day select list; do
+  not add a heavy date library without a reason).
+- **Charts stay LTR**: wrap chart containers in `dir="ltr"` (time axis runs left to right) while
+  labels and surrounding text stay RTL.
+- Sort Persian text with `localeCompare('fa')` where relevant.
+
+## Responsive design (mobile-first)
+
+- Build the ~360 px layout first, then expand. Use Tailwind's default breakpoints (`sm` 640, `md`
+  768, `lg` 1024, `xl` 1280, `2xl` 1536). **Test at 360, 768, 1024 and 1440 px.**
+- **No horizontal page scroll at any width.** Wide content (tables, charts) scrolls or adapts inside
+  its own container.
+- **Navigation**: top bar on desktop; on small screens collapse into a menu button with a sheet/drawer.
+- **Filters** (instrument list, quality, chain): inline bar on desktop, a "filters" button opening a
+  drawer on mobile; state lives in the URL query string so views are shareable and server-rendered.
+- **Tables**: on small screens show the essential columns only (tick table: time, price, volume) or
+  switch to stacked cards; secondary columns appear from `md` up.
+- **Charts**: fill their container width, re-fit on resize (`ResizeObserver`), height adapts
+  (e.g. ~280 px on phones, ~420 px on desktop); timeframe buttons wrap or scroll horizontally.
+- Touch targets at least 44×44 px; use `min-h-dvh` (not `100vh`); fluid spacing; readable base font
+  size (≥16 px body) so iOS does not zoom on inputs.
+- Test both orientations of a phone and a narrow desktop window; RTL must stay correct at every size.
+
+## Performance (optimized by default)
+
+- **Server components by default**; client components only for real interactivity (chart, day
+  selector, drawers). Keep client bundles small.
+- **Lazy-load heavy libraries**: load `lightweight-charts` and `recharts` with `next/dynamic`
+  (client-only) on the pages that need them, so they never land in the global bundle.
+- **Never run `COUNT(*)` on `Tick` (or any huge table) during a page request.** Use cached/precomputed
+  summaries: a small `summary` computed by the cleaner/`quality` command and read by the overview
+  page, or the planner estimate (`pg_class.reltuples`) clearly labelled approximate.
+- **Cache aggregate pages** (overview, quality summary) with `revalidate` of a few minutes; read
+  endpoints send `Cache-Control` (see `07`). Data is mostly static after the crawl.
+- Select only needed columns, avoid N+1 queries, paginate or cursor everything, cap payloads (see
+  `07`), and add `EXPLAIN` checks for the tick range scan and the instrument list filters.
+- Stream with **Suspense** so the page shell renders immediately and slow sections fill in.
+- Fonts: self-hosted Vazirmatn via `next/font/local`, only the needed weights (e.g. 400, 500, 700),
+  `display: swap`. No render-blocking external requests.
+- Debounce text filters (~300 ms); prefetch links (Next default); avoid re-render storms in the tick
+  table (virtualize or paginate; memoize rows).
+- Targets (measure with Lighthouse on the production build against real data): **LCP < 2.5 s, CLS <
+  0.1, INP < 200 ms**, Performance score ≥ 90 on the overview and contract pages. Run
+  `@next/bundle-analyzer` once and record first-load JS size in the README.
+
+## Loading states: skeletons everywhere
+
+Every place that shows fetched data has a **skeleton that matches the final layout** (same heights
+and widths), so there is no layout shift when data arrives.
+
+- Route level: a `loading.tsx` in each route segment (`/`, `/instruments`, `/instruments/[id]`,
+  `/quality`, `/chain`, `/crawl`).
+- Section level: wrap each async server component in `<Suspense fallback={<…Skeleton />}>`.
+- Client fetches (chart data, tick pages, day selector): show the skeleton while pending; never a
+  blank area or a bare spinner. Spinners are allowed only inside buttons.
+- Required skeletons: stat cards, filter bar, table rows (header kept, N placeholder rows), contract
+  header, price chart area (with the timeframe buttons already visible), tick table, daily bars
+  table, quality bars/charts, chain table, crawl status panels, and the instrument list on mobile
+  (cards).
+- One shared `Skeleton` primitive with a subtle shimmer; respect `prefers-reduced-motion` (static
+  placeholder); works in light and dark themes.
+- Accessibility: the loading region has `aria-busy="true"` and a visually hidden "در حال بارگذاری"
+  label; skeleton shapes are `aria-hidden`.
+- Skeleton, **empty** and **error** are three separate states. An error offers a retry button; an
+  empty view explains why (see Data fetching below).
+
+## Pages
+
+| Route               | Content                                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/`                 | overview: counts (underlyings, contracts, days with ticks, total ticks), coverage summary, link to quality and crawl status                                                                                                                      |
+| `/instruments`      | filterable list: underlying, call/put, expiry range, strike range, search by symbol, "has ticks" toggle; paginated table                                                                                                                         |
+| `/instruments/[id]` | contract page: header (symbol, underlying, type, strike, expiry), day selector (only days with ticks), price chart (candles with timeframe switcher, or tick line), tick table for the selected day, daily bars table, last-price-at-time widget |
+| `/quality`          | data-quality dashboard: Pass/Target/Excellent checks, coverage by underlying and by month, status breakdown, worst-gaps table (links to contracts)                                                                                               |
+| `/chain`            | option chain: choose underlying, expiry, day and time; strikes in the middle, Call premium on one side and Put on the other (last traded price as of that time, empty when no trade yet)                                                         |
+| `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons                                                                                                                       |
+
+No login, no admin area, no user settings.
+
+### Crawl page behaviour
+
+- Shows the worker state (running, paused, waiting for schedule, waiting for market hours, disk low,
+  blocked, **worker not running**), queue counts per kind and status, requests per minute, ETA, free
+  disk and the last 20 failures.
+- Buttons: **Start** or **Pause** (only the one that applies), and **Clear block** only when blocked,
+  behind a confirmation dialog that says to inform the mentor first. Buttons are disabled with a
+  plain explanation when the worker is not running.
+- Polls `/api/crawl/status` every 5 s while the tab is visible; skeleton on first load; the button
+  state updates optimistically and rolls back with an error message if the request fails.
+- State and action labels live in `fa.ts`.
+
+## Components (keep few, reuse)
+
+`DataTable` (sortable, paginated), `FilterBar`, `StatCard`, `PriceChart` (client component using
+`lightweight-charts`), `DaySelector`, `QualityBadge` (status colors + text, not color alone),
+`EmptyState`, `ErrorState`, `LoadingSkeleton`.
+
+## Data fetching
+
+- List and detail pages: **server components** calling `src/lib/queries/*` directly (no HTTP round
+  trip to our own API).
+- Interactive parts (chart timeframe, day selector, tick pagination): client components calling the
+  `/api/...` endpoints.
+- Tick table: paginated or virtualized (e.g. 200 rows per page, cursor "load more"); never render
+  more than a few thousand rows at once.
+- Every data view has **skeleton (loading), empty and error states**. An empty contract (no ticks) says why
+  (no trades / not crawled / failed) using the quality status.
+
+## Charts
+
+- **Candles**: `lightweight-charts` candlestick + volume histogram; timeframe buttons M1/M5/M15/H1;
+  data from `/api/instruments/{id}/candles`. Convert UTC timestamps to Tehran-local display via the
+  chart's time formatter; custom price/time formatters for Persian digits.
+- **Tick view**: line/step series of price over the selected day. Show gaps honestly (do not
+  connect across hours as if trades happened; a step line "last traded price" is the honest
+  default).
+- **Quality**: bar charts (recharts) for coverage by month/underlying.
+
+## Theme and style
+
+The full visual spec (tokens, type, components, motion, copy voice and the anti-AI checklist) is in
+`12-design-system.md`; follow it. Summary of the theme rules:
+
+- Light and dark themes via CSS variables, following `prefers-color-scheme` with **dark as the
+  default** when unset; pure CSS so there is no flash. Navy neutrals with one teal accent. Status colors: OK green, MISMATCH
+  amber, MISSING/PARSE_ERROR red, with icons/text so color is not the only signal.
+- Readable tables: right-aligned (in RTL: start-aligned) text columns, tabular numerals
+  (`font-variant-numeric: tabular-nums`) for numbers.
+
+## Definition of done for a page
+
+- Persian, RTL, no layout bugs, correct Jalali/Persian-digit formatting.
+- **Responsive** at 360, 768, 1024, 1440 px; no horizontal page scroll.
+- **Skeleton** for every data area (route and section level), no layout shift on load.
+- Works with the seed dataset and with the real database; no slow queries in the request path.
+- Empty and error states present; no console errors.
+- Typecheck and lint pass; Lighthouse targets above met on the production build.

@@ -1,0 +1,151 @@
+# Cleaning, Validation, Quality Report, Candles
+
+The cleaner reads raw gzip files and **never touches the network**. It is deterministic and
+re-runnable: running it twice gives the same database content.
+
+## Parsing
+
+For each raw tick file (`data/raw/ticks/{insCode}/{yyyymmdd}.json.gz`):
+
+1. Decompress, parse JSON, read the list under `tradeHistory` (verify key in Step 1).
+2. Map each row to `{ price: pTran, volume: qTitTran, hhmmss: hEven, tranNo? }` using only fields
+   verified in `docs/api-findings.md`.
+3. **Sort ascending** by time. The API returns newest first; for trades in the same second, keep the
+   **reverse of API order** (or `tranNo` if verified as a reliable sequence) and assign `seq` 0,1,2…
+4. Convert time (below), validate (below), write `Tick` rows, write one `QualityReport` row.
+
+## Time conversion
+
+- `dEven` = Gregorian `yyyymmdd` (integer); `hEven` = integer HHMMSS, **left-pad to 6 digits**:
+  `90005` → `090005`.
+- Local time is **Asia/Tehran, UTC+3:30, no DST** (Iran abolished DST in 2022; do not use a DST-aware
+  rule for these dates unless a test shows otherwise).
+- `ts_utc = local − 3h30m`. Example from the course: `2023-05-24 09:00:05` Tehran → `05:30:05Z`.
+- Put the conversion in `src/lib/time.ts` with unit tests including: the course example, a time
+  before 10:00 (unpadded hour), midnight edge, and end of session.
+- Display in the UI as Jalali + Tehran time; store and serve UTC/ISO.
+
+## Validation rules (per tick)
+
+A tick is **rejected and counted** (not silently dropped) if:
+
+- price ≤ 0 or not an integer, or volume ≤ 0 or beyond `Int` range;
+- `hEven` is not a valid time (hour > 23, minute/second > 59);
+- timestamp falls outside the plausible trading session. The real session bounds are **UNKNOWN until
+  verified from data** (the course mentions 09:00–12:30 for market hours; options may differ). Make
+  the bounds config, default permissive, and **report** out-of-session counts instead of assuming;
+- it duplicates an earlier tick exactly (same time, price, volume **and** `tranNo` when available).
+  If `tranNo` is absent, do **not** deduplicate by (time, price, volume) because genuine repeated
+  trades exist; count them and report "possible duplicates" only.
+
+Anything suspicious but not clearly invalid (e.g. a price jump like 98 → 12 in the course sample)
+is **kept and flagged in the report**, not altered.
+
+## Quality report
+
+Per (instrument, day) → `QualityReport` row:
+
+- `ticksParsed`, `ticksRejected`, `dailyTradeCount` (from `DailyBar`), `matchRatio`
+  = `min(ticks, daily) / max(ticks, daily)` (1.0 when both are equal; define 1.0 when both 0).
+- `status`: `OK` if `matchRatio ≥ 0.98`, `MISMATCH` otherwise, `MISSING_RAW` if the daily row says
+  trades happened but no raw file exists, `NO_DAILY` if raw exists but no daily row, `PARSE_ERROR`
+  if parsing/shape failed.
+- Whether the daily `tradeCount` really equals the tick count is **an assumption to verify in Step
+  1/4** (it may count differently, e.g. cancelled trades or aggregation). If it does not, document
+  the relationship you find and base the thresholds on it honestly.
+
+Aggregate metrics (CLI `quality`, and the `/quality` web page):
+
+| Metric             | Definition                                                           |
+| ------------------ | -------------------------------------------------------------------- |
+| Day coverage       | trading days (daily `tradeCount > 0`) that have a raw tick file      |
+| Pass check         | all 25 underlyings represented; 1404 coverage                        |
+| Target check       | 1402–1403 expired contracts covered; ≥98% of trading days have ticks |
+| Excellent check    | ≥98% of days with `matchRatio ≥ 0.98`                                |
+| Gap list           | worst contracts/days, by status, with counts                         |
+| Rejected tick rate | rejected / (parsed + rejected), overall and per reason               |
+
+**Honest reporting wins points.** Include a plain-language "known gaps" section in the output and in
+the course report: what is missing, why (site returned nothing, errors, mismatch), and how many.
+
+Export a CSV/markdown summary to `data/exports/` for the report.
+
+## Unified sequence (Excellent level)
+
+### Working definitions (confirm with the TA)
+
+See `01-project-overview.md`: clean ticks = `Tick`; **chain** = per strike, the last traded Call and
+Put premium as of time T for one underlying and expiry; **stream** = merged time-ordered ticks across
+all contracts of an underlying for one day; candles as below. All of these are **queries over
+`Tick`**, not extra stored copies, to protect the disk budget.
+
+### Candles
+
+Precompute into `Candle` for `M1`, `M5`, `M15`, `H1` from `Tick`, per instrument. Bucket in **Tehran
+local time** boundaries (so an hourly candle starts at 10:00 Tehran, not 10:00 UTC), stored as UTC.
+Candles only exist for buckets that had trades (illiquid options are sparse; do not invent empty
+candles in the table, let the UI decide whether to draw gaps).
+
+Sketch (Postgres): `date_bin('5 minutes', ts, TIMESTAMPTZ '2000-01-01 00:00:00+03:30')` for bucket
+alignment, `first(price ORDER BY ts, seq)` / `last(...)` via `array_agg` or window functions, `max`,
+`min`, `sum(volume)`, `count(*)`.
+
+### Last known premium
+
+"Latest traded price of a contract as of time T" is the answer to the course's question "no trades
+between 10:06 and 10:40: what was the price?". Provide it as a query/endpoint, not a stored series:
+
+```sql
+SELECT price, ts
+FROM "Tick"
+WHERE "instrumentId" = $1 AND ts <= $2
+ORDER BY ts DESC, seq DESC
+LIMIT 1;
+```
+
+The PK `(instrumentId, ts, seq)` makes this an index lookup. Document clearly that this is the
+**last traded** price, not a bid/ask or fair value.
+
+### Chain and stream queries
+
+```sql
+-- chain: last premium per contract of one underlying + expiry as of $3
+SELECT i.id, i."optionType", i.strike, lt.price, lt.ts
+FROM "Instrument" i
+LEFT JOIN LATERAL (
+  SELECT price, ts FROM "Tick"
+  WHERE "instrumentId" = i.id AND ts <= $3
+  ORDER BY ts DESC, seq DESC LIMIT 1
+) lt ON true
+WHERE i."underlyingId" = $1 AND i.expiry = $2
+ORDER BY i.strike, i."optionType";
+
+-- stream: merged ticks of one underlying for one day, cursor on (ts, instrumentId, seq)
+SELECT t."instrumentId", t.ts, t.seq, t.price, t.volume
+FROM "Tick" t JOIN "Instrument" i ON i.id = t."instrumentId"
+WHERE i."underlyingId" = $1 AND t.ts >= $2 AND t.ts < $3
+ORDER BY t.ts, t."instrumentId", t.seq
+LIMIT $4;
+```
+
+`LEFT JOIN LATERAL` keeps contracts that had no trade yet (price null). The stream query merges many
+per-contract index ranges; **measure it** on real data and only then decide whether it needs help
+(no extra index without checking the disk cost). Always cap page size.
+
+### Underlying price at each option trade (out of scope)
+
+Underlying stock ticks are not crawled (owner decision: options only), so this is not delivered in
+Phase 1. Mention it as a possible extension in the report.
+
+## Candidate normalizations mentioned in the course (do not invent)
+
+The slides mention "normalizing/adjusting instrument history" and "price steps between order prices".
+These are Phase 2 context. **Do not implement adjustments in Phase 1** unless Step 1 shows the data
+requires it; if you notice something relevant, record it in `docs/api-findings.md`.
+
+## Testing
+
+- Unit tests: time conversion, ordering within a second, each validation rule, match ratio and
+  status assignment, candle bucket alignment.
+- Golden-file test: a small raw fixture → expected ticks and quality row.
+- Real slice test: clean ~50 real files, print rejected counts and mismatch examples for review.

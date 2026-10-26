@@ -1,0 +1,129 @@
+# Roadmap (Phase 1, solo)
+
+Work **one step at a time**, in order. Each step ends with its acceptance check; the human says "go"
+before the next step. Dates assume today is 26 Mehr 1405 (Oct 18 2026).
+
+**Critical path**: crawler stable → start the full crawl → build everything else while it runs.
+
+## Step 0 — Scaffold (1 day)
+
+- Repo, README skeleton (with AI usage disclosure), `.env.example`, `.nvmrc`, ESLint/Prettier/Husky.
+- Next.js app (RTL layout "hello"), Prisma init, Docker Compose with `db` + `web`.
+- Design tokens from `12-design-system.md` as CSS variables (dark base, light via media query),
+  Tailwind mapped to them, Vazirmatn self-hosted, shared `Skeleton` primitive.
+- Trello board and GitHub repo links in README.
+
+**Accept**: `docker compose up --build` shows the hello page; `npm run dev` works; CI passes.
+
+## Step 1 — API exploration (1–2 days)
+
+- Follow the discovery protocol in `02-tsetmc-api.md` (curl probing, HAR fallback).
+- Save 5–10 real responses to `fixtures/` including an empty day.
+- Write `docs/api-findings.md`; update `02` and `04` to match reality.
+
+**Accept**: three previously UNKNOWN endpoints identified, field tables written, fixtures saved,
+the open checklist in `02` answered or explicitly marked unresolved.
+
+## Step 2 — Instrument registry (3–4 days)
+
+- `discover` over trading days from 1402 (or from the 1404 slice first), `info`, classifier,
+  underlying linking (25 underlyings), `Instrument` + `Underlying` tables.
+- Test the classifier with real fixtures; confirm expired contracts appear.
+
+**Accept**: counts of instruments seen/classified/unlinked; all 25 underlyings present; sample
+contracts match the website.
+
+## Step 3 — Daily history (1–2 days)
+
+- `daily` command and `DailyBar` for all discovered options; `plan` command that enqueues `TICKS`
+  jobs only for days with trades.
+
+**Accept**: number of planned tick jobs known (this gives the real crawl size and ETA).
+
+## Step 4 — Crawler core (4–5 days) ← critical path
+
+- Queue, rate limiter, backoff, resume, raw gzip store, guards (disk, market hours, local schedule,
+  circuit breaker), logging, `status`.
+- Worker mode `work` with the `CrawlControl` row, heartbeat and `--autostart` (the web Start/Pause
+  buttons arrive in Step 7).
+- Mock-server tests; then `crawl --limit 200` on real data; **record measurements** (bytes/response,
+  bytes/tick, req/min, failures) and update the disk estimate.
+- Then start the **1404 crawl** and let it run (`caffeinate`).
+
+**Accept**: crash/sleep → resume works; measured disk plan fits; crawl running unattended.
+
+## Step 5 — Cleaning and quality (3–4 days, parallel to the crawl)
+
+- Parser, time conversion, validation, `Tick` bulk load via `COPY`, `QualityReport`, `quality` CLI.
+
+**Accept**: real-slice clean passes tests; coverage and match numbers printed; honest gap list.
+
+## Step 6 — Backend API (2–3 days)
+
+- Endpoints from `07-backend-api.md` with validation and tests; seed dataset.
+
+**Accept**: all endpoints return correct data on seed and real data; caps enforced.
+
+## Step 7 — Frontend (3–4 days)
+
+- Pages from `08-frontend.md`: overview, instruments, contract page with chart, quality, crawl status with Start/Pause
+  controls (`CrawlControl`, see `05` and `07`).
+
+**Accept**: usable end to end in Persian/RTL on the real database; responsive at 360/768/1024/1440 px;
+skeletons on every data area; Lighthouse targets from `08-frontend.md` checked and recorded.
+
+## Step 8 — Extend coverage to 1403 and 1402 (required for Target and Excellent)
+
+- Pass the **disk gate** in `03-architecture.md`, then crawl 1403 then 1402; decide with the human. Re-run clean + quality.
+
+**Accept**: coverage numbers per level (Pass/Target) reported honestly.
+
+## Step 9 — Unified sequence (required for the Excellent goal, 2–3 days)
+
+- Candles (M1/M5/M15/H1), last-known-premium endpoint/widget, **chain** and **stream** queries,
+  endpoints and the `/chain` page (definitions in `06`, confirm with the TA).
+
+## Step 10 — Docker finish (1–2 days)
+
+- Full Compose (db, migrate, web, seed, crawler profile), pinned versions, README, clean-clone test.
+
+**Accept**: reproducibility check in `10-local-setup-mac-docker.md` passes.
+
+## Step 11 — Report and presentation (last 3 days)
+
+- Demo script, architecture diagram, measured numbers, known gaps, 6–8 page report outline.
+- Rehearse explaining every file; be ready for a live small change.
+
+## Calendar
+
+| Dates (Gregorian) | Focus                                                                           |
+| ----------------- | ------------------------------------------------------------------------------- |
+| Oct 18–21         | Steps 0–1: scaffold, API discovery, fixtures                                    |
+| Oct 21–27         | Steps 2–3: registry, daily history, **planned job count**                       |
+| **by Oct 28**     | **Sprint 1 review: registry + crawler working on a sample + demo**              |
+| Oct 26–Nov 1      | Step 4 hardening; **start the 1404 crawl**; measure bytes and rates             |
+| **Nov 1**         | **Decision date**: disk gate passed? crawl capacity enough? else downgrade goal |
+| Nov 1–8           | 1403/1402 crawl continues; Steps 5–7 and 9 while it runs                        |
+| Nov 8–11          | Step 10 Docker finish, Step 11 report and rehearsal; **presentation Nov 11**    |
+
+Crawl capacity check: at 2 requests/second the crawler makes **7,200 requests per hour of actual
+running**. The laptop is available only overnight and part of the day, so assume about **10–12
+running hours per day, roughly 72,000–86,000 requests/day** (replace with your real hours; the Tehran
+09:00–12:30 window reduces this further when it overlaps your available hours). Step 3 gives the real
+number of planned tick jobs. Example: the course's ~500,000-request estimate would take about 6–7 days
+at that rate, not ~3. Compare the real job count with the days left before committing to Excellent.
+
+## If you fall behind
+
+Cut in this order: 1) extra candle timeframes, 2) frontend polish, 3) downgrade the goal on the **Nov 1 decision date**: Excellent → Target → Pass.
+Do it deliberately and write the reason in the report.
+
+**Never cut**: the quality report, honest gap reporting, Docker reproducibility, raw storage.
+
+## Sprint 1 demo checklist (Oct 28)
+
+- [ ] Repo + Trello with PR/card evidence
+- [ ] `docs/api-findings.md`
+- [ ] Instrument registry with counts
+- [ ] Crawler running on a real sample, with a measured request rate and a resume demonstration
+- [ ] Planned total crawl size and ETA

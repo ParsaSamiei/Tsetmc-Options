@@ -1,36 +1,81 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# tsetmc-options
 
-## Getting Started
+University course project (IUST, Trading Algorithms, Phase 1): a local web platform that discovers, crawls, stores, cleans, and serves **tick data** for the Iranian **options** market from TSETMC.
 
-First, run the development server:
+Phase 1 covers 25 underlyings and their option contracts (active and expired) from 1402 onward. Phase 2 (AI research) is out of scope.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+TSETMC  →  crawler (Node)  →  data/raw gzip files
+                                ↓ cleaner
+                         PostgreSQL (ticks, quality, candles)
+                                ↓ Prisma
+                         Next.js API + Persian RTL UI
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Status
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Roadmap **Step 3** (daily history + tick-job planner) is in place. The tick worker is Step 4.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Prerequisites
 
-## Learn More
+- macOS, Docker Desktop, Node 22 (`nvm use` from `.nvmrc`)
+- Free disk: keep at least 10 GB free; the full crawl must stay under ~50 GB (see `docs/03-architecture.md`)
 
-To learn more about Next.js, take a look at the following resources:
+## One-command start
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+cp .env.example .env
+docker compose up --build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Then open [http://localhost:3000](http://localhost:3000). The server is bound to localhost only.
 
-## Deploy on Vercel
+Daily development (Postgres in Docker, app on the host):
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+docker compose up -d db
+npx prisma migrate dev
+npm run dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Seed (after Step 6): `docker compose --profile seed run --rm seed` — not implemented yet.
+
+Crawler (host, Postgres must be up):
+
+```bash
+npm run crawler -- report
+npm run crawler -- discover --from 2026-10-17 --to 2026-10-17 --offline
+npm run crawler -- info --offline --watch
+npm run crawler -- daily --offline --insCode 637801642303120
+npm run crawler -- plan --dry-run
+npm run crawler -- status
+```
+
+`--offline` reads saved fixtures / `data/raw` and does not call TSETMC. A live one-day discover: `npm run crawler -- discover --from 2023-06-14 --to 2023-06-14`. Do not start the full 1402–today walk until the queue/worker in Step 4 is in place. Long runs: `caffeinate -i npm run crawler -- work` (not implemented yet).
+
+## Data directory
+
+- `data/raw/` — gzipped HTTP responses, source of truth (gitignored)
+- `RAW_DATA_DIR` may point at an external SSD
+- Database is a rebuildable derivative except the job queue and instrument registry
+
+## Disk
+
+Measure bytes per tick after the first real slice before crawling 1403/1402. Docker Desktop’s disk image grows and does not shrink; set a limit in Docker Desktop → Settings → Resources.
+
+## Links
+
+- Docs: `docs/` (start with `docs/00-ai-instructions.md`)
+- GitHub: _add the repository URL_
+- Trello: _add the board URL_
+
+## AI usage disclosure
+
+This project was built with the help of AI coding assistants (Cursor). They were used for scaffolding, code generation, and tests. All code is reviewed by the student and must be explainable in the oral defense. Prompts and instructions used are in `docs/`.
+
+## Known gaps
+
+- Course said 25 underlyings. Option-watch on 18 Oct 2026 listed 18; union with the 2026-10-17 discover day is **26** (kept as-is).
+- Offline `info` only has four saved `GetInstrumentInfo` bodies; other contracts get identity from the discover/watch rows until a live `info` run.
+- Tick crawl (`crawl` / `work`), cleaner, and charts are not built yet.
+- “Unified sequence” (chain / stream) definitions still need TA confirmation.
