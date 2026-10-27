@@ -37,6 +37,7 @@ import {
   getTicks,
   getUnderlyings,
   postCrawlControl,
+  postCrawlEnqueue,
   getCrawlStatus,
 } from "@/lib/handlers";
 import { crawlStatus } from "@/lib/queries/crawlStatus";
@@ -63,9 +64,19 @@ function post(body: unknown, origin = "http://127.0.0.1:3000") {
   });
 }
 
+const postEnqueue = (body: unknown, origin = "http://127.0.0.1:3000") =>
+  new Request("http://127.0.0.1:3000/api/crawl/enqueue", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
 beforeAll(async () => {
   if (!(await databaseAvailable())) return;
   process.env.DATABASE_URL = adminUrl();
+  // PrismaClient pulls `.env` in at import time, and a developer's local CRAWL_SCHEDULE must not
+  // decide what this file asserts.
+  process.env.CRAWL_SCHEDULE = "22:00-07:00,13:00-18:00";
   db = await createTestDatabase();
   prisma = db.prisma;
 
@@ -848,6 +859,85 @@ describe("crawl endpoints", () => {
     ).toBe(400);
     expect((await postCrawlControl(prisma, post({}))).status).toBe(400);
     expect((await postCrawlControl(prisma, post("not json"))).status).toBe(400);
+  });
+
+  it("prices a range without writing, then queues the same count on confirm", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await prisma.crawlJob.deleteMany({});
+    const body = {
+      kinds: ["DISCOVER_DAY", "DAILY_HISTORY", "TICKS"],
+      from: DAY,
+      to: DAY,
+    };
+
+    const priced = await postCrawlEnqueue(prisma, postEnqueue(body));
+    expect(priced.status).toBe(200);
+    const preview = await priced.json();
+    expect(preview.preview).toBe(true);
+    // one session day, three registered option contracts, one daily bar with trades
+    expect(preview.counts).toEqual({
+      DISCOVER_DAY: 1,
+      DAILY_HISTORY: 3,
+      TICKS: 1,
+    });
+    expect(preview.total).toBe(5);
+    expect(await prisma.crawlJob.count()).toBe(0);
+
+    const written = await postCrawlEnqueue(
+      prisma,
+      postEnqueue({ ...body, confirm: true }),
+    );
+    expect((await written.json()).preview).toBe(false);
+    expect(await prisma.crawlJob.count()).toBe(5);
+    expect(
+      await prisma.crawlJob.count({
+        where: { key: `TICKS:1:${DAY.replaceAll("-", "")}` },
+      }),
+    ).toBe(1);
+
+    // job keys match the CLI, so a re-run is a no-op instead of a duplicate queue
+    await postCrawlEnqueue(prisma, postEnqueue({ ...body, confirm: true }));
+    expect(await prisma.crawlJob.count()).toBe(5);
+  });
+
+  it("rejects a reversed range, an unknown kind and a foreign origin", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const reversed = await postCrawlEnqueue(
+      prisma,
+      postEnqueue({ kinds: ["TICKS"], from: DAY, to: "2026-10-01" }),
+    );
+    expect(reversed.status).toBe(400);
+    // The crawl page prints this line verbatim, so it must be Persian (docs/12).
+    expect((await reversed.json()).details[0]).toBe(
+      "تا تاریخ نباید پیش از از تاریخ باشد",
+    );
+    expect(
+      (
+        await postCrawlEnqueue(
+          prisma,
+          postEnqueue({ kinds: ["INSTRUMENT_INFO"], from: DAY }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (await postCrawlEnqueue(prisma, postEnqueue({ kinds: [], from: DAY })))
+        .status,
+    ).toBe(400);
+    expect(
+      (await postCrawlEnqueue(prisma, postEnqueue("not json"))).status,
+    ).toBe(400);
+    expect(
+      (
+        await postCrawlEnqueue(
+          prisma,
+          postEnqueue({ kinds: ["TICKS"], from: DAY }, "http://evil.example"),
+        )
+      ).status,
+    ).toBe(403);
   });
 
   it("returns a generic 500 instead of leaking a database error", async ({

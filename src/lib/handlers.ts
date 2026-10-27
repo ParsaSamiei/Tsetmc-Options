@@ -15,6 +15,7 @@ import {
   chainQuery,
   controlBody,
   dailyQuery,
+  enqueueBody,
   gapsQuery,
   idParam,
   instrumentsQuery,
@@ -50,6 +51,8 @@ import {
 import { listCandles } from "@/lib/queries/candles";
 import { collectQuality } from "@/lib/queries/quality";
 import { applyControlAction, crawlStatus } from "@/lib/queries/crawlStatus";
+import { ALL_JOB_KINDS } from "@/lib/control";
+import { enqueueRange, pendingJobCount } from "@/lib/queue";
 import { isTehranMarketHours } from "@/lib/guards";
 import { formatTehranTime } from "@/lib/time";
 
@@ -519,5 +522,70 @@ export async function postCrawlControl(
     );
   } catch (cause) {
     return serverError("/api/crawl/control", cause);
+  }
+}
+
+/** A typo in a year should not quietly queue more work than the whole crawl is worth. */
+const MAX_ENQUEUE_JOBS = 300_000;
+
+/**
+ * Queue jobs for a date range, or price one. Without `confirm` nothing is written and the response is
+ * the count the page must show before it offers the write, so the number clicked is the number queued.
+ * This endpoint only inserts queue rows; every request to TSETMC is still the worker's doing.
+ */
+export async function postCrawlEnqueue(
+  prisma: PrismaClient,
+  request: Request,
+): Promise<Response> {
+  try {
+    if (!isSameOrigin(request)) {
+      return forbidden("cross-origin request refused");
+    }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return badRequest(["بدنه باید JSON باشد"]);
+    }
+    const parsed = enqueueBody.safeParse(body);
+    if (!parsed.success) {
+      // The page shows these verbatim, so they carry no `to:`-style field prefix: the Persian
+      // messages already name the field in words.
+      return badRequest(parsed.error.issues.map((issue) => issue.message));
+    }
+    const { kinds, from, confirm } = parsed.data;
+    const to = parsed.data.to ?? from;
+    const range = { kinds, from, to };
+
+    if (confirm !== true) {
+      const preview = await enqueueRange(prisma, { ...range, dryRun: true });
+      return jsonResponse(
+        {
+          preview: true,
+          ...preview,
+          pending: await pendingJobCount(prisma, ALL_JOB_KINDS),
+        },
+        { cache: NO_STORE },
+      );
+    }
+
+    const planned = await enqueueRange(prisma, { ...range, dryRun: true });
+    if (planned.total > MAX_ENQUEUE_JOBS) {
+      return badRequest([
+        "این بازه از سقف مجاز بزرگ‌تر است؛ آن را به بازه‌های کوچک‌تر تقسیم کنید",
+      ]);
+    }
+    const written = await enqueueRange(prisma, { ...range, dryRun: false });
+    return jsonResponse(
+      {
+        preview: false,
+        ...written,
+        pending: await pendingJobCount(prisma, ALL_JOB_KINDS),
+        note: "queue rows only; nothing is fetched until a worker runs and the control row says RUNNING",
+      },
+      { cache: NO_STORE },
+    );
+  } catch (cause) {
+    return serverError("/api/crawl/enqueue", cause);
   }
 }

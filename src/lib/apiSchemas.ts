@@ -81,6 +81,43 @@ export const controlBody = z.object({
   confirm: z.boolean().optional(),
 });
 
+/**
+ * What the crawl page may put in the queue. `INSTRUMENT_INFO` is absent on purpose: processing a
+ * discover day already enqueues the identity jobs for whatever it found (see `crawler/discover.ts`).
+ *
+ * The page prints `details[0]` verbatim and docs/12 forbids English in the UI, so this body — and
+ * only this body — answers in Persian. Every other schema keeps the English developer messages.
+ */
+const DATE_FA = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "فرمت تاریخ باید YYYY-MM-DD باشد")
+  .refine(
+    (value) => !Number.isNaN(Date.parse(value)),
+    "چنین تاریخی وجود ندارد",
+  );
+
+export const enqueueBody = z
+  .object({
+    kinds: z
+      .enum(["DISCOVER_DAY", "DAILY_HISTORY", "TICKS"], {
+        errorMap: () => ({ message: "چنین نوع کاری مجاز نیست" }),
+      })
+      .array()
+      .min(1, "حداقل یک نوع کار را انتخاب کنید")
+      .max(3, "بیش از سه نوع کار وجود ندارد"),
+    from: DATE_FA,
+    to: DATE_FA.optional(),
+    confirm: z.boolean().optional(),
+  })
+  .refine((body) => new Set(body.kinds).size === body.kinds.length, {
+    message: "هر نوع کار را یک بار انتخاب کنید",
+    path: ["kinds"],
+  })
+  .refine((body) => !body.to || body.to >= body.from, {
+    message: "تا تاریخ نباید پیش از از تاریخ باشد",
+    path: ["to"],
+  });
+
 export const idParam = z.coerce.number().int().positive();
 
 export type InstrumentsInput = z.infer<typeof instrumentsQuery>;
@@ -91,3 +128,4 @@ export type StreamInput = z.infer<typeof streamQuery>;
 export type GapsInput = z.infer<typeof gapsQuery>;
 export type RangeInput = z.infer<typeof dailyQuery>;
 export type ControlInput = z.infer<typeof controlBody>;
+export type EnqueueInput = z.infer<typeof enqueueBody>;

@@ -23,6 +23,7 @@ import {
   failJob,
   jobCounts,
   pendingJobCount,
+  planTickJobs,
   recentFailures,
   resetStaleRunning,
 } from "@/lib/queue";
@@ -31,7 +32,6 @@ import { ingestWatch, processInfo } from "./info";
 import { registryCounts } from "./registry";
 import { fixtureRegistryReport } from "./fixtureReport";
 import { processDaily } from "./daily";
-import { planTickJobs } from "./plan";
 import {
   ALL_JOB_KINDS,
   clearBlocked,

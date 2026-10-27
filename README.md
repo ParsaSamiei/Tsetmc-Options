@@ -50,6 +50,10 @@ npm run dev
 
 The five data pages are `force-dynamic` (rendered per request) rather than prerendered, because an image build has no database to read from. `/crawl` is static and fetches client-side.
 
+Nothing crawls by itself: `docker compose up` starts the database and the web app only. The crawl is
+run by a worker process, and the `/crawl` page both queues its jobs and starts or pauses it — see
+[Crawler](#crawler).
+
 ## Crawler
 
 All commands run on the host (or in the `crawler` container) and need Postgres up. `--offline` reads saved fixtures / `data/raw` and never calls TSETMC. `npm run crawler -- help` lists everything.
@@ -69,6 +73,22 @@ npm run crawler -- status                                                       
 ```
 
 Long runs on a MacBook: `caffeinate -i npm run crawler -- work`. The worker idles outside the `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 market window, so it can stay running around the clock. If it dies, rerun the same command — the queue resumes.
+
+`CRAWL_SCHEDULE` may be left empty, which drops the time-window rule entirely and lets the worker
+run whenever it is told to. That is the setting on this machine: the human starts and stops the crawl
+by hand. The Tehran market-hours blackout and the 500 ms floor between requests are not configurable
+off — they come from `docs/00-ai-instructions.md`.
+
+### Driving the crawl from the web app
+
+The `/crawl` page has a form that fills the queue, so no CLI is needed to plan work:
+
+1. Pick a date range, tick the kinds (`DISCOVER_DAY`, `DAILY_HISTORY`, `TICKS`), press **پیش‌نمایش** to price the range, then **افزودن به صف** to write it. `POST /api/crawl/enqueue` writes `CrawlJob` rows only — it never calls TSETMC, and job keys match `crawler plan`, so queueing the same range twice adds nothing.
+2. Start a worker and leave it running: `docker compose --profile crawl up -d crawler` or `caffeinate -i npm run crawler -- work`.
+3. Press **شروع خزش** (or **توقف خزش**) on the same page. That writes `CrawlControl.desiredState`; the worker polls it every few seconds.
+
+The page cannot bypass the guards: a blocked, disk-low or market-hours worker stays stopped however
+many jobs the form queues, and `--ignore-market-hours` is deliberately not exposed in the UI.
 
 A live one-day discover is safe: `npm run crawler -- discover --from 2023-06-14 --to 2023-06-14`. Do not start the 1402–1403 walk before the disk estimate in `docs/measurements.md` is reviewed.
 

@@ -98,7 +98,7 @@ and widths), so there is no layout shift when data arrives.
 | `/instruments/[id]` | contract page: header (symbol, underlying, type, strike, expiry), day selector (only days with ticks), price chart (candles with timeframe switcher, or tick line), tick table for the selected day, daily bars table, last-price-at-time widget |
 | `/quality`          | data-quality dashboard: Pass/Target/Excellent checks, coverage by underlying and by month, status breakdown, worst-gaps table (links to contracts)                                                                                               |
 | `/chain`            | option chain: choose underlying, expiry, day and time; strikes in the middle, Call premium on one side and Put on the other (last traded price as of that time, empty when no trade yet)                                                         |
-| `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons                                                                                                                       |
+| `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons, and a form that queues `DISCOVER_DAY`/`DAILY_HISTORY`/`TICKS` jobs for a date range (preview first, then confirm)    |
 
 No login, no admin area, no user settings.
 
@@ -193,6 +193,17 @@ Keep it — the lightweight-charts license asks for attribution.
   pages with `export const revalidate = 300` are prerendered at build time, and an image build has no
   database. The host build had been hiding this because `localhost:5432` is always up here. The five
   data pages now render per request; `/crawl` remains static because it fetches client-side.
+- **The queue form previews before it writes.** `EnqueueForm` (inside the `CrawlPanel` island) posts the
+  range without `confirm`, renders the per-kind counts, the ETA and the queue length, and only then offers
+  **افزودن به صف**. The result box is `role="status" aria-live="polite"` and the error line is
+  `role="alert"`, so the state is announced rather than silently replaced.
+- **Small ranges have no hour to show.** `crawlEta` rounds to one decimal, so anything under ~18 minutes
+  reports `0` hours and the panel would have read «۰ ساعت». Below one hour the form says
+  «کمتر از یک ساعت» instead, and a preview labels the queue count «اکنون در صف» because nothing was
+  written yet — «پس از افزودن» only appears after a confirmed write.
+- **Server validation messages are Persian on this one endpoint.** The form prints `details[0]`
+  verbatim, so `enqueueBody` answers with «تا تاریخ نباید پیش از از تاریخ باشد»; other schemas keep their
+  English developer messages, and the form ignores `error` entirely so a 403 can never leak Latin text.
 
 Lighthouse 12 (production standalone build, `/` and `/instruments/533`): desktop 100/100, LCP
 0.54–0.60 s, CLS 0–0.012; mobile 96/95 with LCP 2.78–2.92 s. Mobile LCP is the only target missed;

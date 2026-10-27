@@ -22,6 +22,19 @@ and the calendar's Nov 1 decision date is close. Step 4's "start the 1404 crawl 
 still hangs open: everything downstream of it (cleaner coverage, quality numbers, the report's coverage
 table) is waiting on that decision.
 
+## Follow-ups after Step 10 (27 Oct 2026)
+
+Two changes the human asked for once the app was running on their own machine:
+
+- **Queueing from the UI.** `/crawl` now has a form over `POST /api/crawl/enqueue` that previews a date
+  range (counts per kind, ETA, queue length) and then writes the `CrawlJob` rows through the same
+  `enqueueRange` the `plan` command uses. The web still performs zero HTTP requests to TSETMC; a worker
+  process remains the only thing that fetches.
+- **`CRAWL_SCHEDULE` left empty.** The overnight-window rule was dropped at the human's explicit
+  request, because they start and stop the crawl themselves. `docs/00` guards that are not configuration
+  switches — the Tehran 09:00–12:30 market-hours blackout and the 500 ms floor between requests — were
+  kept, and `--ignore-market-hours` is still absent from the UI.
+
 ## Step 0 — Scaffold (1 day)
 
 - Repo, README skeleton (with AI usage disclosure), `.env.example`, `.nvmrc`, ESLint/Prettier/Husky.

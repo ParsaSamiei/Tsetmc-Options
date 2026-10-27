@@ -115,6 +115,9 @@ RETURNING *;
 - **Start** from the UI only flips `desiredState` to `RUNNING`. The worker process itself must be
   running (`caffeinate -i npm run crawler -- work`, or the Docker `crawler` service). If it is not,
   the UI says so.
+- **Queue** from the UI: `/crawl` has a form over `POST /api/crawl/enqueue` that fills `CrawlJob` for a
+  date range, after a dry-run preview of the counts and the ETA. It calls the same `enqueueRange` the
+  `plan` command calls, so the page and the CLI cannot disagree, and it fetches nothing by itself.
 - **Schedule** (the laptop is available only overnight and part of the day): `CRAWL_SCHEDULE` is a
   comma-separated list of daily windows in the laptop's **local time**, e.g.
   `22:00-07:00,13:00-18:00` (windows may cross midnight; empty = always allowed). Outside a window

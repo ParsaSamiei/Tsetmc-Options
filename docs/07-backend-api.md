@@ -1,7 +1,8 @@
 # Backend API
 
 Implemented as **Next.js route handlers** under `src/app/api/`. Data endpoints are read-only (GET); the
-only write endpoint is `POST /api/crawl/control`. No authentication (local tool), no CORS exposure
+only write endpoints are `POST /api/crawl/control` and `POST /api/crawl/enqueue`, and neither performs
+an HTTP request to TSETMC. No authentication (local tool), no CORS exposure
 beyond same-origin. The same endpoints feed the frontend and give the
 course a documented API.
 
@@ -39,6 +40,7 @@ course a documented API.
 | `GET /api/quality/gaps`                | `status`, `page`, `pageSize`                                                                                             | worst gaps list                                                                                                                                       |
 | `GET /api/crawl/status`                | none                                                                                                                     | worker state and `workerAlive`, `desiredState`, blocked flag and reason, queue counts by kind/status, rate, ETA, disk free, schedule, recent failures |
 | `POST /api/crawl/control`              | JSON body `{ action }` with `start`, `pause` or `clear-block`                                                            | updated control state                                                                                                                                 |
+| `POST /api/crawl/enqueue`              | JSON body `{ kinds, from, to?, confirm? }`                                                                               | job counts for the range, then the queue after writing                                                                                                |
 
 Notes:
 
@@ -57,6 +59,27 @@ Notes:
   Docker publishes `127.0.0.1:3000`), the handler rejects requests whose `Origin`/`Host` do not match,
   and the body is validated with zod. Document this limitation in the README.
 - `workerAlive` in the status response is `heartbeatAt` newer than 30 seconds.
+
+## Enqueue endpoint
+
+`POST /api/crawl/enqueue` is the queue form on `/crawl`. It writes `CrawlJob` rows and nothing else —
+no TSETMC request leaves the process, and the worker still has to be running with
+`desiredState = RUNNING` before any of it is fetched.
+
+- Body: `{ kinds: ("DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS")[], from, to?, confirm? }`.
+  `INSTRUMENT_INFO` is not accepted: processing a discover day already enqueues the identity jobs for
+  whatever it found, so asking for them separately would be a second source of truth.
+- Without `confirm` the range is priced with a dry run and no rows are written
+  (`{ preview: true, counts, total, eta, pending }`). The UI shows that before it lets the user commit.
+- With `confirm: true` the same plan is written. Job keys are the ones `crawler plan` produces
+  (`TICKS:<insCode>:<yyyymmdd>`), and `createMany` uses `skipDuplicates`, so queueing a range twice is
+  a no-op instead of a doubled queue.
+- `DAILY_HISTORY` is per contract, so a date range selects the _contracts_ to refresh, not days.
+- `TICKS` only plans days that already have a daily bar with `tradeCount > 0`, exactly like the planner.
+- A confirm over `MAX_ENQUEUE_JOBS` (300,000) is refused with 400 before anything is written, so a typo
+  in a year cannot queue more work than the whole crawl is worth.
+- Same-origin and zod validation as above. This schema answers validation errors **in Persian**, because
+  the crawl page prints `details[0]` verbatim and `docs/12` forbids English in the UI.
 
 ## Implementation notes
 
@@ -85,6 +108,11 @@ Notes:
   are `{ error, details }` and a 500 never carries the driver message.
 - `date` is required for ticks, `limit` is capped at 5,000, cursors are opaque base64url of
   `(ts, instrumentId, seq)`, and `insCode` lookups happen through `GET /api/instruments?insCode=`.
+- `isSameOrigin` accepts any loopback alias at the same port: Next reports the dev request URL as
+  `localhost` while a page opened through `http://127.0.0.1:3000` sends that as its `Origin`, and
+  refusing that broke the write buttons for anyone using the IP.
+- `POST /api/crawl/enqueue` (Step 7 follow-up) reaches `enqueueRange` in `src/lib/queue.ts`, the same
+  function the `crawler plan` CLI calls, so the page and the CLI cannot drift apart.
 
 ## Tests
 

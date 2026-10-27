@@ -1,7 +1,12 @@
 import type { JobKind, JobStatus, PrismaClient } from "@prisma/client";
 import { backoffMs } from "@/lib/backoff";
-import { yyyymmddToUtcDate } from "@/lib/dates";
-import { dailyJobKey, ticksJobKey, type PlannedTickJob } from "@/lib/plan";
+import { eachYyyymmdd, formatYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
+import {
+  crawlEta,
+  dailyJobKey,
+  ticksJobKey,
+  type PlannedTickJob,
+} from "@/lib/plan";
 
 export function discoverJobKey(yyyymmdd: string): string {
   return `DISCOVER_DAY:${yyyymmdd}`;
@@ -76,6 +81,115 @@ export async function enqueueInfoJobs(
     skipDuplicates: true,
   });
   return result.count;
+}
+
+/** Every daily bar with trades becomes one tick job; this is what a crawl range costs. */
+export async function loadTickJobsFromDb(
+  prisma: PrismaClient,
+  range?: { from?: string; to?: string; insCode?: string },
+): Promise<PlannedTickJob[]> {
+  const from = range?.from ? yyyymmddToUtcDate(range.from) : undefined;
+  const to = range?.to ? yyyymmddToUtcDate(range.to) : undefined;
+  const bars = await prisma.dailyBar.findMany({
+    where: {
+      tradeCount: { gt: 0 },
+      ...(from || to
+        ? {
+            date: {
+              ...(from ? { gte: from } : {}),
+              ...(to ? { lte: to } : {}),
+            },
+          }
+        : {}),
+      ...(range?.insCode ? { instrument: { insCode: range.insCode } } : {}),
+    },
+    include: { instrument: { select: { insCode: true } } },
+    orderBy: [{ instrumentId: "asc" }, { date: "asc" }],
+  });
+  return bars.map((bar) => ({
+    insCode: bar.instrument.insCode,
+    yyyymmdd: formatYyyymmdd(bar.date),
+  }));
+}
+
+export async function planTickJobs(
+  prisma: PrismaClient,
+  opts: {
+    from?: string;
+    to?: string;
+    insCode?: string;
+    limit?: number;
+    dryRun: boolean;
+  },
+): Promise<{
+  planned: number;
+  enqueued: number;
+  eta: ReturnType<typeof crawlEta>;
+  sample: PlannedTickJob[];
+}> {
+  let jobs = await loadTickJobsFromDb(prisma, {
+    from: opts.from,
+    to: opts.to,
+    insCode: opts.insCode,
+  });
+  if (opts.limit) jobs = jobs.slice(0, opts.limit);
+  const enqueued = opts.dryRun ? 0 : await enqueueTickJobs(prisma, jobs);
+  return {
+    planned: jobs.length,
+    enqueued,
+    eta: crawlEta(jobs.length),
+    sample: jobs.slice(0, 8),
+  };
+}
+
+/** The three kinds the crawl page may queue. `INSTRUMENT_INFO` follows a discover day by itself. */
+export type EnqueueKind = "DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS";
+
+export type EnqueueCounts = Record<EnqueueKind, number>;
+
+/**
+ * Queue a date range, or price it without writing when `dryRun` is set. The two modes share one code
+ * path so the number the page confirms with is the number the range actually costs.
+ */
+export async function enqueueRange(
+  prisma: PrismaClient,
+  opts: { kinds: EnqueueKind[]; from: string; to: string; dryRun: boolean },
+): Promise<{
+  counts: EnqueueCounts;
+  total: number;
+  eta: ReturnType<typeof crawlEta>;
+}> {
+  const counts: EnqueueCounts = { DISCOVER_DAY: 0, DAILY_HISTORY: 0, TICKS: 0 };
+
+  if (opts.kinds.includes("DISCOVER_DAY")) {
+    const days = eachYyyymmdd(opts.from, opts.to);
+    counts.DISCOVER_DAY = days.length;
+    if (!opts.dryRun) await enqueueDiscoverDays(prisma, days);
+  }
+
+  if (opts.kinds.includes("DAILY_HISTORY")) {
+    // Daily history jobs are per contract, so the date range only picks the contracts to refresh.
+    const codes = (
+      await prisma.instrument.findMany({
+        where: { optionType: { not: null } },
+        select: { insCode: true },
+      })
+    ).map((row) => row.insCode);
+    counts.DAILY_HISTORY = codes.length;
+    if (!opts.dryRun) await enqueueDailyJobs(prisma, codes);
+  }
+
+  if (opts.kinds.includes("TICKS")) {
+    const jobs = await loadTickJobsFromDb(prisma, {
+      from: opts.from,
+      to: opts.to,
+    });
+    counts.TICKS = jobs.length;
+    if (!opts.dryRun) await enqueueTickJobs(prisma, jobs);
+  }
+
+  const total = counts.DISCOVER_DAY + counts.DAILY_HISTORY + counts.TICKS;
+  return { counts, total, eta: crawlEta(total) };
 }
 
 export async function resetStaleRunning(prisma: PrismaClient): Promise<number> {

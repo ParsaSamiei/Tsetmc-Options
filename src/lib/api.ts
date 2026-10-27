@@ -77,15 +77,25 @@ export function forbidden(message: string): NextResponse {
   return jsonResponse({ error: message }, { status: 403, cache: NO_STORE });
 }
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
 /**
  * There is no login (docs/07), so the only write endpoint at least refuses a request that came
  * from another origin. The real protection is that both dev and Docker bind to 127.0.0.1.
+ * `localhost` and `127.0.0.1` are the same local server, so opening the app by either name must
+ * still let the page write.
  */
 export function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return true;
   try {
-    return new URL(origin).host === new URL(request.url).host;
+    const wanted = new URL(request.url);
+    const from = new URL(origin);
+    if (from.port !== wanted.port) return false;
+    return (
+      from.host === wanted.host ||
+      (LOOPBACK.has(from.hostname) && LOOPBACK.has(wanted.hostname))
+    );
   } catch {
     return false;
   }

@@ -92,4 +92,16 @@ describe("same-origin guard", () => {
     expect(isSameOrigin(request("http://evil.example"))).toBe(false);
     expect(isSameOrigin(request("not a url"))).toBe(false);
   });
+
+  it("treats localhost and 127.0.0.1 as the same local server", () => {
+    // Next reports the dev request URL as `localhost` while a page opened by IP sends that origin.
+    const byName = new Request("http://localhost:3000/api/crawl/enqueue", {
+      headers: { origin: "http://127.0.0.1:3000" },
+    });
+    expect(isSameOrigin(byName)).toBe(true);
+    const otherPort = new Request("http://localhost:3000/api/crawl/enqueue", {
+      headers: { origin: "http://127.0.0.1:4000" },
+    });
+    expect(isSameOrigin(otherPort)).toBe(false);
+  });
 });

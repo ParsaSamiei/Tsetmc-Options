@@ -94,10 +94,14 @@ export async function crawlStatus(
     },
     schedule: {
       raw: config.CRAWL_SCHEDULE,
-      windows: formatSchedule(parseSchedule(config.CRAWL_SCHEDULE))
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean),
+      // An empty schedule means "always"; the page says that in Persian rather than showing "always".
+      windows:
+        config.CRAWL_SCHEDULE.trim() === ""
+          ? []
+          : formatSchedule(parseSchedule(config.CRAWL_SCHEDULE))
+              .split(",")
+              .map((part) => part.trim())
+              .filter(Boolean),
       marketHoursBlackout: "09:00-12:30 Asia/Tehran",
     },
     disk: {

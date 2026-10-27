@@ -45,6 +45,7 @@ REQUEST_TIMEOUT_MS=20000
 MAX_ATTEMPTS=6
 CRAWL_START_DATE=2023-03-21 # start of 1402; first crawl pass uses 2025-03-21 (1404)
 CRAWL_SCHEDULE=22:00-07:00,13:00-18:00  # laptop local time windows; empty = always
+                                       # this machine runs it empty: the crawl is started by hand
 
 # web
 NEXT_PUBLIC_APP_NAME=tsetmc-options
@@ -112,9 +113,15 @@ npm run crawler -- status        # crawler CLI on the host
 caffeinate -i npm run crawler -- work
 ```
 
-Then press **Start** on the `/crawl` page, or launch with `--autostart` to skip the click. The
+Then press **شروع خزش** on the `/crawl` page, or launch with `--autostart` to skip the click. The
 worker idles outside `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 window, so it can
-stay running all the time while only crawling when allowed.
+stay running all the time while only crawling when allowed. On this machine `CRAWL_SCHEDULE` is empty
+— the windows were dropped because a human presses the buttons — so only the market-hours blackout and
+the 500 ms floor hold the worker back.
+
+The queue itself no longer needs the CLI: `/crawl` → **افزودن کار به صف** takes a date range and the job
+kinds, previews the counts and the ETA, then writes the rows. Nothing is fetched until a worker is
+running and the desired state is RUNNING.
 
 - Keep the Mac plugged in; `caffeinate -i` prevents idle sleep. Closing the lid still sleeps the Mac
   unless it is in clamshell mode (power + external display), so leave the lid open or use that mode.

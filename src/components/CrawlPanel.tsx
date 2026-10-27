@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DataTable, type Column } from "@/components/DataTable";
+import { EnqueueForm } from "@/components/EnqueueForm";
 import { Button, ErrorState } from "@/components/States";
 import { Skeleton } from "@/components/Skeleton";
 import { fa } from "@/lib/fa";
@@ -353,6 +354,8 @@ export function CrawlPanel() {
         ) : null}
       </section>
 
+      <EnqueueForm onEnqueued={load} />
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section>
           <h2 className="text-text text-[20px] leading-[28px] font-medium">
@@ -424,11 +427,15 @@ export function CrawlPanel() {
             {fa.crawl.schedule}
           </h2>
           <ul className="text-text mt-3 grid grid-cols-1 gap-1 text-sm leading-[22px] tabular-nums">
-            {status.schedule.windows.map((window) => (
-              <li key={window}>
-                <span dir="ltr">{faDigits(window)}</span>
-              </li>
-            ))}
+            {status.schedule.raw.trim() === "" ? (
+              <li>{fa.crawl.scheduleAlways}</li>
+            ) : (
+              status.schedule.windows.map((window) => (
+                <li key={window}>
+                  <span dir="ltr">{faDigits(window)}</span>
+                </li>
+              ))
+            )}
           </ul>
           <p className="text-text-muted mt-3 text-xs leading-[18px]">
             {fa.crawl.marketBlackout}:{" "}
