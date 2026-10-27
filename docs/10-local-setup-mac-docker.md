@@ -63,12 +63,20 @@ In Docker Compose the `DATABASE_URL` host is the service name `db`, not `localho
 | `seed`    | one-shot: loads `fixtures/seed/` into the DB                                        | `seed`  |
 | `crawler` | crawler worker (`work`) image, raw dir mounted from host, `restart: unless-stopped` | `crawl` |
 
+A container never reads `.env` by itself — Compose only uses it to substitute `${...}` in this file.
+The `crawler` service therefore forwards `CRAWL_SCHEDULE`, `REQUEST_DELAY_MS`, `MIN_FREE_DISK_GB` and
+`CRAWL_START_DATE` explicitly. This matters: unset, the worker falls back to the overnight default in
+`src/lib/env.ts` and sits in `IDLE_SCHEDULE` («در انتظار پنجره زمانی») even though your `.env` says the
+schedule is empty. The container also runs in UTC, so windows meant in _laptop_ time would land
+somewhere else. After editing these, `docker compose --profile crawl up -d crawler` recreates it.
+
 Commands:
 
 ```bash
 docker compose up --build                      # db + migrate + web (published on 127.0.0.1:3000 only)
 docker compose --profile seed run --rm seed    # load the small fixture dataset
 docker compose --profile crawl run --rm crawler crawl --limit 200
+docker compose --profile crawl up -d crawler   # keep the worker up so the /crawl buttons do something
 ```
 
 ## Seed (implemented)

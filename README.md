@@ -85,6 +85,9 @@ The `/crawl` page has a form that fills the queue, so no CLI is needed to plan w
 
 1. Pick a date range, tick the kinds (`DISCOVER_DAY`, `DAILY_HISTORY`, `TICKS`), press **پیش‌نمایش** to price the range, then **افزودن به صف** to write it. `POST /api/crawl/enqueue` writes `CrawlJob` rows only — it never calls TSETMC, and job keys match `crawler plan`, so queueing the same range twice adds nothing.
 2. Start a worker and leave it running: `docker compose --profile crawl up -d crawler` or `caffeinate -i npm run crawler -- work`.
+   A container reads no `.env`, so compose forwards `CRAWL_SCHEDULE` (and the delay/disk/start-date)
+   into it; if that line is missing the worker silently uses the overnight default and idles with
+   «در انتظار پنجره زمانی». Recreate it after changing any of them.
 3. Press **شروع خزش** (or **توقف خزش**) on the same page. That writes `CrawlControl.desiredState`; the worker polls it every few seconds.
 
 The page cannot bypass the guards: a blocked, disk-low or market-hours worker stays stopped however

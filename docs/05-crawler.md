@@ -122,7 +122,9 @@ RETURNING *;
   comma-separated list of daily windows in the laptop's **local time**, e.g.
   `22:00-07:00,13:00-18:00` (windows may cross midnight; empty = always allowed). Outside a window
   the worker idles (`IDLE_SCHEDULE`) instead of exiting. The Tehran market-hours guard always applies
-  on top of it, and the status shows which guard is holding the worker.
+  on top of it, and the status shows which guard is holding the worker. Two things to remember when the
+  worker runs in Docker: the container's local time is UTC, and it only sees what `docker-compose.yml`
+  forwards, so an unset `CRAWL_SCHEDULE` silently falls back to the default in `src/lib/env.ts`.
 - **Clear block**: after the circuit breaker trips, the UI offers "clear block" behind a confirmation
   that says to inform the mentor first. The worker never clears it by itself.
 - All of this is plain polling of one table row: no websockets, no signals, no process spawning from
