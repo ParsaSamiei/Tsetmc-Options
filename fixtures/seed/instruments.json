@@ -1,0 +1,80 @@
+[
+  {
+    "insCode": "64233268303852949",
+    "symbol": "ضفزر715",
+    "name": "اختيارخ فزر-210000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 210000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-210000-14050",
+    "firstTradeDay": "2026-08-26",
+    "lastTradeDay": "2026-10-18"
+  },
+  {
+    "insCode": "67857105823670947",
+    "symbol": "ضفزر713",
+    "name": "اختيارخ فزر-190000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 190000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-190000-14050",
+    "firstTradeDay": "2026-08-26",
+    "lastTradeDay": "2026-10-18"
+  },
+  {
+    "insCode": "67964779804257690",
+    "symbol": "ضفزر720",
+    "name": "اختيارخ فزر-260000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 260000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-260000-14050",
+    "firstTradeDay": "2026-09-08",
+    "lastTradeDay": "2026-10-18"
+  },
+  {
+    "insCode": "2778794684742515",
+    "symbol": "ضفزر716",
+    "name": "اختيارخ فزر-220000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 220000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-220000-14050",
+    "firstTradeDay": "2026-08-26",
+    "lastTradeDay": "2026-10-18"
+  },
+  {
+    "insCode": "53874633519758686",
+    "symbol": "ضفزر718",
+    "name": "اختيارخ فزر-240000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 240000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-240000-14050",
+    "firstTradeDay": "2026-08-29",
+    "lastTradeDay": "2026-10-18"
+  },
+  {
+    "insCode": "54177218004140214",
+    "symbol": "ضفزر714",
+    "name": "اختيارخ فزر-200000-14050726",
+    "optionType": "CALL",
+    "underlyingInsCode": "8175784894140974",
+    "strike": 200000,
+    "expiry": "2026-10-18",
+    "contractSize": null,
+    "typeCode": "yVal=;name=اختيارخ فزر-200000-14050",
+    "firstTradeDay": "2026-08-26",
+    "lastTradeDay": "2026-10-18"
+  }
+]

@@ -14,12 +14,14 @@ TSETMC  →  crawler (Node)  →  data/raw gzip files
 
 ## Status
 
-Roadmap **Step 3** (daily history + tick-job planner) is in place. The tick worker is Step 4.
+Roadmap Steps 1–7, 9 and 10 are done: registry + daily history + job planner (3), queue and tick worker (4), cleaner and quality report (5), candle builder (6), and the Persian RTL web app with charts, chain, contract, crawl control and quality pages (7). Reproducibility from a clean clone was verified in an isolated database (9/10).
+
+Step 8 — the real 1404 crawl slice — is **not run**: it needs the human's go-ahead on the disk gate. `docs/measurements.md` has the measured bytes/tick and the extrapolation for the full crawl.
 
 ## Prerequisites
 
 - macOS, Docker Desktop, Node 22 (`nvm use` from `.nvmrc`)
-- Free disk: keep at least 10 GB free; the full crawl must stay under ~50 GB (see `docs/03-architecture.md`)
+- Free disk: keep at least 10 GB free (the crawler refuses to start below it); the full crawl must stay under ~50 GB (see `docs/03-architecture.md`)
 
 ## One-command start
 
@@ -30,6 +32,12 @@ docker compose up --build
 
 Then open [http://localhost:3000](http://localhost:3000). The server is bound to localhost only.
 
+Load the small real dataset so the charts have data on a fresh database:
+
+```bash
+docker compose --profile seed run --rm seed    # or, on the host: npm run seed
+```
+
 Daily development (Postgres in Docker, app on the host):
 
 ```bash
@@ -38,44 +46,74 @@ npx prisma migrate dev
 npm run dev
 ```
 
-Seed (after Step 6): `docker compose --profile seed run --rm seed` — not implemented yet.
+`npm start` does **not** work: `next.config.ts` uses `output: "standalone"` for the Docker image, and Next rejects `next start` in that mode. Run the production build with `node .next/standalone/server.js` after copying `.next/static` and `public` into `.next/standalone`, or just use `docker compose up`.
 
-Crawler (host, Postgres must be up):
+## Crawler
+
+All commands run on the host (or in the `crawler` container) and need Postgres up. `--offline` reads saved fixtures / `data/raw` and never calls TSETMC. `npm run crawler -- help` lists everything.
 
 ```bash
-npm run crawler -- report
-npm run crawler -- discover --from 2026-10-17 --to 2026-10-17 --offline
-npm run crawler -- info --offline --watch
-npm run crawler -- daily --offline --insCode 637801642303120
-npm run crawler -- plan --dry-run
-npm run crawler -- status
+npm run crawler -- report                                                            # fixture registry coverage
+npm run crawler -- discover --from 2026-10-17 --to 2026-10-17 --offline             # instrument registry
+npm run crawler -- info --offline --watch                                            # contract identity
+npm run crawler -- daily --offline --insCode 637801642303120                         # daily history
+npm run crawler -- plan --dry-run                                                    # tick-job planner
+npm run crawler -- crawl --limit 200                                                 # worker, one pass then exit
+npm run crawler -- work                                                              # worker, until stopped from the UI
+npm run crawler -- clean --from 2026-10-14 --to 2026-10-17                           # raw → ticks + quality
+npm run crawler -- quality --from 2026-10-14 --to 2026-10-17                         # re-run the checks only
+npm run crawler -- candles --from 2026-10-14 --to 2026-10-17                         # M1/M5/M15/H1
+npm run crawler -- status                                                            # jobs, registry, disk, worker
 ```
 
-`--offline` reads saved fixtures / `data/raw` and does not call TSETMC. A live one-day discover: `npm run crawler -- discover --from 2023-06-14 --to 2023-06-14`. Do not start the full 1402–today walk until the queue/worker in Step 4 is in place. Long runs: `caffeinate -i npm run crawler -- work` (not implemented yet).
+Long runs on a MacBook: `caffeinate -i npm run crawler -- work`. The worker idles outside the `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 market window, so it can stay running around the clock. If it dies, rerun the same command — the queue resumes.
+
+A live one-day discover is safe: `npm run crawler -- discover --from 2023-06-14 --to 2023-06-14`. Do not start the 1402–1403 walk before the disk estimate in `docs/measurements.md` is reviewed.
+
+## Seed dataset
+
+`fixtures/seed/` (380 KB, committed) is a real slice of the crawl database: 1 underlying, the 6 busiest contracts, 2 days (2026-10-14, 2026-10-17), 256 daily bars, 626 ticks, 721 candles, 183 quality rows. Keys are natural (`insCode`, dates), never numeric ids, so it loads into any database.
+
+- `npm run seed` — load it. Upserts by natural key and never deletes, so running it against a crawled database is safe.
+- `npm run seed:export` — regenerate `fixtures/seed/` from the current `DATABASE_URL`.
 
 ## Data directory
 
 - `data/raw/` — gzipped HTTP responses, source of truth (gitignored)
+- `data/raw/<insCode>/<yyyy>/<mm>/<dd>.json.gz` for ticks, `data/raw/daily/<insCode>/…` for daily history
 - `RAW_DATA_DIR` may point at an external SSD
-- Database is a rebuildable derivative except the job queue and instrument registry
+- `fixtures/` — committed small samples used by `--offline` and by the seed
+- The database is a rebuildable derivative, except the job queue and the instrument registry
 
 ## Disk
 
-Measure bytes per tick after the first real slice before crawling 1403/1402. Docker Desktop’s disk image grows and does not shrink; set a limit in Docker Desktop → Settings → Resources.
+Measured on the first real slice (20 requests, 12 tick responses): **647 B gzipped per tick response** (range 312–1,809), ~10.3 KB uncompressed. Extrapolated to the full option universe: ~226,000 requests, ~29 h of polite crawling, ~146 MB gzipped raw, ~2.3 GB uncompressed. Numbers, caveats and the Lighthouse/first-load measurements are in `docs/measurements.md`.
+
+Docker Desktop's disk image grows and does not shrink; set a limit in Docker Desktop → Settings → Resources.
+
+## Verification
+
+```bash
+npm run typecheck && npm run lint && npx prettier --check src && npm run test && npm run build
+```
+
+143 tests in 25 files. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
 
 ## Links
 
-- Docs: `docs/` (start with `docs/00-ai-instructions.md`)
+- Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`)
 - GitHub: _add the repository URL_
 - Trello: _add the board URL_
 
 ## AI usage disclosure
 
-This project was built with the help of AI coding assistants (Cursor). They were used for scaffolding, code generation, and tests. All code is reviewed by the student and must be explainable in the oral defense. Prompts and instructions used are in `docs/`.
+This project was built with the help of AI coding assistants (Qoder Desktop agent, plus Cursor earlier in the course setup). They were used for scaffolding, code generation, and tests. All code is reviewed by the student and must be explainable in the oral defense. Prompts and instructions used are in `docs/`.
 
 ## Known gaps
 
 - Course said 25 underlyings. Option-watch on 18 Oct 2026 listed 18; union with the 2026-10-17 discover day is **26** (kept as-is).
+- Step 8 (the real 1404 crawl) has not been run; only a 20-request politeness/throughput probe is on disk.
+- `clean` reports **233 MISSING_RAW days**: daily history exists for far more days than ticks were crawled for, which is expected until Step 8.
 - Offline `info` only has four saved `GetInstrumentInfo` bodies; other contracts get identity from the discover/watch rows until a live `info` run.
-- Tick crawl (`crawl` / `work`), cleaner, and charts are not built yet.
+- Mobile Lighthouse LCP is 2.8–2.9 s on the emulated slow 4G profile, above the docs/08 target of 2.5 s. It is a webfont-repaint cost on the first Persian text paint, not a script problem (desktop LCP is 0.54–0.60 s). INP is not a lab metric and was not measured.
 - “Unified sequence” (chain / stream) definitions still need TA confirmation.

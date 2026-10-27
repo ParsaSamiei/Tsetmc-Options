@@ -5,6 +5,17 @@ before the next step. Dates assume today is 26 Mehr 1405 (Oct 18 2026).
 
 **Critical path**: crawler stable → start the full crawl → build everything else while it runs.
 
+## Status (27 Oct 2026)
+
+Done with acceptance evidence: **0, 1, 2, 3, 4, 5, 6, 7, 9, 10**. Step 4's measurements are in
+`docs/measurements.md` (20-request polite probe: 128.7 req/min, 647 B gzipped per tick response). Step 7 was verified with 36 screenshots (6 routes × 3 widths × 2 themes)
+and Lighthouse on the production build. Step 10's clean-clone test ran against a throwaway database.
+
+**Not done: Step 8** (the real 1404 crawl, then 1403/1402) — it is the human's call at the disk gate,
+and the calendar's Nov 1 decision date is close. **Step 11** (report, diagrams, rehearsal) is next.
+Step 4's "start the 1404 crawl and let it run" therefore still hangs open: everything downstream of it
+(cleaner coverage, quality numbers, the report's coverage table) is waiting on that decision.
+
 ## Step 0 — Scaffold (1 day)
 
 - Repo, README skeleton (with AI usage disclosure), `.env.example`, `.nvmrc`, ESLint/Prettier/Husky.

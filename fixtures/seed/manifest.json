@@ -1,0 +1,20 @@
+{
+  "note": "A real slice of the crawl database, exported by `npm run seed:export`. Load it with `npm run seed`.",
+  "contracts": [
+    "ضفزر715",
+    "ضفزر713",
+    "ضفزر720",
+    "ضفزر716",
+    "ضفزر718",
+    "ضفزر714"
+  ],
+  "days": ["2026-10-14", "2026-10-17"],
+  "counts": {
+    "underlyings": 1,
+    "instruments": 6,
+    "dailyBars": 256,
+    "ticks": 626,
+    "candles": 721,
+    "qualityReports": 183
+  }
+}

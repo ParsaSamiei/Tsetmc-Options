@@ -156,3 +156,36 @@ The full visual spec (tokens, type, components, motion, copy voice and the anti-
 - Works with the seed dataset and with the real database; no slow queries in the request path.
 - Empty and error states present; no console errors.
 - Typecheck and lint pass; Lighthouse targets above met on the production build.
+
+## As built (Step 7)
+
+Implemented as specified: 6 routes (`/`, `/instruments`, `/instruments/[id]`, `/chain`, `/quality`,
+`/crawl`), server components with `PriceChart`/`TickTable`/`CrawlPanel` as the only client islands,
+`next/dynamic` for the chart library, self-hosted Vazirmatn, route and section skeletons, and the
+dark-default theme from `12-design-system.md`. Screenshots at 360/768/1024/1440 in both themes were
+reviewed against the anti-AI checklist. Four things the spec did not predict:
+
+- **Grid min-content blowout.** A `grid` container with no base `grid-cols-*` gets an implicit
+  `auto` track whose minimum is min-content, so a `min-w-[34rem]` table pushed the whole page past
+  360 px and produced horizontal scroll. Fix: every responsive grid declares `grid-cols-1` before
+  its `md:`/`lg:` columns (Tailwind's `grid-cols-N` is `repeat(N, minmax(0,1fr))`, which is safe).
+- **Chart host gating.** `lightweight-charts` needs a measured node. The chart now attaches through
+  a callback ref and both the create and the data effects wait on that flag, so resizing during
+  hydration no longer produces a zero-width chart or a console error.
+- **Volume overlay.** The volume histogram uses `priceScaleId: ""` (the overlay scale) with
+  `scaleMargins: { top: 0.8, bottom: 0 }` and `priceLineVisible`/`lastValueVisible` off, so it never
+  claims a second axis. The candlestick series keeps a real price format
+  (`precision: 0, minMove: 1`) — tman prices are integers.
+- **Persian digits in technical strings.** The crawler reports ASCII clock ranges and the rate
+  formatter returns `"0.5"`, which reads as a Latin digit inside RTL copy. `faDigits()` maps every
+  digit to Persian, and the spans that stay visually LTR (`۱۹:۰۰-۲۲:۰۰`, `۱۰:۳۰` on the canvas) are
+  wrapped in `dir="ltr"`. A caption inside the LTR chart box needs its own `dir="rtl"` or the word
+  order reverses.
+
+The small mark at the bottom-left of the chart is TradingView's own attribution logo, not data.
+Keep it — the lightweight-charts license asks for attribution.
+
+Lighthouse 12 (production standalone build, `/` and `/instruments/533`): desktop 100/100, LCP
+0.54–0.60 s, CLS 0–0.012; mobile 96/95 with LCP 2.78–2.92 s. Mobile LCP is the only target missed;
+it is webfont repaint on the emulated slow profile, and the numbers with first-load JS sizes are in
+`measurements.md`.

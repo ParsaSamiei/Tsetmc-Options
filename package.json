@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "crawler": "tsx crawler/src/cli.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "seed": "tsx scripts/seed.ts",
+    "seed:export": "tsx scripts/seedExport.ts"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

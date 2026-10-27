@@ -70,6 +70,29 @@ docker compose --profile seed run --rm seed    # load the small fixture dataset
 docker compose --profile crawl run --rm crawler crawl --limit 200
 ```
 
+## Seed (implemented)
+
+`fixtures/seed/` is a real slice of the crawl database (1 underlying, the 6 busiest contracts, 2
+days, 626 ticks, 721 candles, 256 daily bars, 183 quality rows; 380 KB, committed). It is keyed by
+`insCode` and ISO dates — never by numeric ids — so it loads into any database.
+
+```bash
+docker compose --profile seed run --rm seed   # inside Docker
+npm run seed                                  # on the host, against DATABASE_URL
+npm run seed:export                           # rebuild fixtures/seed/ from the current DB
+```
+
+`npm run seed` upserts by natural key and never deletes, so re-running it is idempotent and running
+it against a crawled database is safe. Verified against a throwaway database (`migrate deploy` then
+`seed`, then `seed` again: 0 new rows).
+
+The `seed` service builds from `Dockerfile.crawler` and waits for `migrate` to complete, so
+`--profile seed run` on a fresh clone needs no other step.
+
+Note: `next.config.ts` uses `output: "standalone"` for the `web` image, and Next rejects `next start`
+in that mode — so `npm start` fails locally. Use `npm run dev`, or run the production build with
+`node .next/standalone/server.js` after copying `.next/static` and `public` into `.next/standalone`.
+
 Postgres on a laptop: keep default-ish settings; for bulk loads it is acceptable to raise
 `maintenance_work_mem` and temporarily relax `synchronous_commit` (data is rebuildable from raw). Do
 not disable `fsync`. Document any tuning in this file.
@@ -89,7 +112,7 @@ npm run crawler -- status        # crawler CLI on the host
 caffeinate -i npm run crawler -- work
 ```
 
-Then press **Start** on the `/crawl` page (or launch with `--autostart` before the UI exists). The
+Then press **Start** on the `/crawl` page, or launch with `--autostart` to skip the click. The
 worker idles outside `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 window, so it can
 stay running all the time while only crawling when allowed.
 
