@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discoverJobKey, infoJobKey } from "./queue";
+import { discoverJobKey, infoJobKey } from "@/lib/queue";
 import { parseFlags } from "./flags";
 
 describe("job keys", () => {

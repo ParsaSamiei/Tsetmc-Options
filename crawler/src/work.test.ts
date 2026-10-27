@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it, type TestContext } from "vitest";
 import { ticksJobKey } from "@/lib/plan";
 import { createFetcher } from "./http";
 import { buildJobRunner } from "./runJob";
-import { enqueueTickJobs, resetStaleRunning } from "./queue";
+import { enqueueTickJobs, resetStaleRunning } from "@/lib/queue";
 import { createLoopContext, type JobLoopContext } from "./worker";
 import {
   ensureControl,
@@ -19,7 +19,7 @@ import {
   createTestDatabase,
   databaseAvailable,
   type TestDatabase,
-} from "./testDb";
+} from "@/lib/testDb";
 
 const INS_CODE = "637801642303120";
 const DAY = "20261017";

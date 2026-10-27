@@ -1,0 +1,152 @@
+import type { JobKind, PrismaClient } from "@prisma/client";
+import { env } from "@/lib/env";
+import {
+  ALL_JOB_KINDS,
+  clearBlocked,
+  ensureControl,
+  isWorkerAlive,
+  readControl,
+  setDesiredState,
+  type ControlState,
+} from "@/lib/control";
+import {
+  readRecentCrawlLog,
+  snapshotFromLines,
+  type JobLogLine,
+} from "@/lib/crawlLog";
+import { freeDiskGb } from "@/lib/guards";
+import { parseSchedule, formatSchedule } from "@/lib/schedule";
+import { jobCounts, pendingJobCount, recentFailures } from "@/lib/queue";
+
+export type CrawlStatus = {
+  control: {
+    desiredState: "RUNNING" | "PAUSED";
+    workerState: string | null;
+    currentJobKey: string | null;
+    heartbeatAt: string | null;
+    workerAlive: boolean;
+    blocked: boolean;
+    blockedReason: string | null;
+    kinds: JobKind[];
+  } | null;
+  queue: { kind: JobKind; status: string; count: number }[];
+  pending: number;
+  rate: {
+    requestsPerMinute: number;
+    avgBytesPerResponse: number;
+    etaHours: number | null;
+    lastRequestAt: string | null;
+    windowSize: number;
+  };
+  schedule: { raw: string; windows: string[]; marketHoursBlackout: string };
+  disk: { dir: string; freeGb: number; minFreeGb: number };
+  recentFailures: {
+    key: string;
+    kind: JobKind;
+    httpStatus: number | null;
+    lastError: string | null;
+    attempts: number;
+    finishedAt: string | null;
+  }[];
+};
+
+/**
+ * The worker keeps its counters in memory in another process, so the status endpoint measures the
+ * same things from the crawl log tail plus the queue. Everything here is a read; the endpoint never
+ * starts or stops a process.
+ */
+export async function crawlStatus(
+  prisma: PrismaClient,
+  now = new Date(),
+  dirs: { logDir?: string; rawDir?: string } = {},
+): Promise<CrawlStatus> {
+  const config = env();
+  const logDir = dirs.logDir ?? config.CRAWL_LOG_DIR;
+  const rawDir = dirs.rawDir ?? config.RAW_DATA_DIR;
+  const control = await readControl(prisma);
+  const pending = await pendingJobCount(prisma, ALL_JOB_KINDS);
+  const lines: JobLogLine[] = readRecentCrawlLog(logDir);
+  const snap = snapshotFromLines(lines, pending, now.getTime());
+
+  return {
+    control: control
+      ? {
+          desiredState: control.desiredState,
+          workerState: control.workerState,
+          currentJobKey: control.currentJobKey,
+          heartbeatAt: control.heartbeatAt
+            ? control.heartbeatAt.toISOString()
+            : null,
+          workerAlive: isWorkerAlive(control.heartbeatAt, now),
+          blocked: control.blocked,
+          blockedReason: control.blockedReason,
+          kinds: control.kinds,
+        }
+      : null,
+    queue: await jobCounts(prisma),
+    pending,
+    rate: {
+      requestsPerMinute: snap.requestsPerMinute,
+      avgBytesPerResponse: snap.avgBytesPerResponse,
+      etaHours: Number.isFinite(snap.etaHours) ? snap.etaHours : null,
+      lastRequestAt: snap.lastRequestAt,
+      windowSize: lines.length,
+    },
+    schedule: {
+      raw: config.CRAWL_SCHEDULE,
+      windows: formatSchedule(parseSchedule(config.CRAWL_SCHEDULE))
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+      marketHoursBlackout: "09:00-12:30 Asia/Tehran",
+    },
+    disk: {
+      dir: rawDir,
+      freeGb: Math.round(freeDiskGb(rawDir) * 10) / 10,
+      minFreeGb: config.MIN_FREE_DISK_GB,
+    },
+    recentFailures: (await recentFailures(prisma)).map((row) => ({
+      key: row.key,
+      kind: row.kind,
+      httpStatus: row.httpStatus,
+      lastError: row.lastError,
+      attempts: row.attempts,
+      finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
+    })),
+  };
+}
+
+export type ControlPatch = {
+  action: "start" | "pause" | "clear-block";
+  confirm?: boolean;
+};
+
+export type ControlResult =
+  | { status: "ok"; state: ControlState }
+  | { status: "conflict"; message: string };
+
+/**
+ * Writes the shared control row only. `start` refuses while the breaker is tripped so a human
+ * reads the reason before the queue is released (docs/00: stop and tell the human).
+ */
+export async function applyControlAction(
+  prisma: PrismaClient,
+  action: ControlPatch["action"],
+): Promise<ControlResult> {
+  const existing = await ensureControl(prisma);
+
+  if (action === "clear-block") {
+    if (existing.blocked) await clearBlocked(prisma);
+    return { status: "ok", state: (await readControl(prisma)) as ControlState };
+  }
+
+  if (action === "start" && existing.blocked) {
+    return {
+      status: "conflict",
+      message: `Blocked: ${existing.blockedReason ?? "unknown reason"}. Clear the block first.`,
+    };
+  }
+
+  await setDesiredState(prisma, action === "start" ? "RUNNING" : "PAUSED");
+  return { status: "ok", state: (await readControl(prisma)) as ControlState };
+}

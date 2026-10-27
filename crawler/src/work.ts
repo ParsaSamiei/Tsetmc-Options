@@ -13,7 +13,7 @@ import {
   processOneJob,
   type JobLoopContext,
 } from "./worker";
-import { claimNextJob, pendingJobCount } from "./queue";
+import { claimNextJob, pendingJobCount } from "@/lib/queue";
 import { freeDiskGb, isTehranMarketHours } from "@/lib/guards";
 import {
   formatSchedule,

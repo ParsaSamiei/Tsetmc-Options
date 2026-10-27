@@ -67,6 +67,25 @@ Notes:
 - A small seed dataset in `fixtures/seed/` backs automated tests (use a test database or
   transactions; do not run tests against the crawl database).
 
+## As built (Step 6)
+
+- `src/lib/apiSchemas.ts` holds one zod schema per endpoint, `src/lib/handlers.ts` holds the handler
+  functions, and each `src/app/api/**/route.ts` is a three-line wrapper that passes in the shared
+  Prisma client. Handlers take `prisma` as an argument, so tests run them against a throwaway
+  database without a running Next server.
+- `src/lib/queries/instruments.ts` (catalog, daily bars, day picker, quality rows/gaps),
+  `src/lib/queries/ticks.ts` (tick page, stream, last price, chain), `src/lib/queries/candles.ts`,
+  `src/lib/queries/quality.ts` and `src/lib/queries/crawlStatus.ts` own the SQL.
+- Steps 4/5 code that the API needs moved from `crawler/src` to `src/lib` (`control`, `schedule`,
+  `guards`, `queue`, `crawlLog`, `testDb`), because the web must not import from `crawler/` (docs/03).
+- `/api/crawl/status` reads the tail of `crawl.jsonl` for rate, average size and the last request,
+  because the worker's counters live in another process. `ETA` is hours, derived from the observed
+  requests-per-minute and the pending count.
+- `Cache-Control: public, max-age=60` on reads, `no-store` on status and control responses; errors
+  are `{ error, details }` and a 500 never carries the driver message.
+- `date` is required for ticks, `limit` is capped at 5,000, cursors are opaque base64url of
+  `(ts, instrumentId, seq)`, and `insCode` lookups happen through `GET /api/instruments?insCode=`.
+
 ## Tests
 
 - Vitest tests for each handler's validation (bad params → 400) and one happy path each using the

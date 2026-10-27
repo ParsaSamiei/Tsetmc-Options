@@ -1,0 +1,872 @@
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+  type TestContext,
+} from "vitest";
+import type { PrismaClient } from "@prisma/client";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { tehranLocalToUtc } from "@/lib/time";
+import { emptyRejections } from "@/lib/clean";
+import { ALL_JOB_KINDS, ensureControl, setBlocked } from "@/lib/control";
+import { encodeQualityNotes } from "@/lib/qualityNotes";
+import { appendCrawlLog } from "@/lib/crawlLog";
+import {
+  adminUrl,
+  createTestDatabase,
+  databaseAvailable,
+  type TestDatabase,
+} from "@/lib/testDb";
+import {
+  getCandles,
+  getChain,
+  getDaily,
+  getDays,
+  getInstruments,
+  getInstrument,
+  getLastPrice,
+  getQualityGaps,
+  getQualityInstrument,
+  getQualitySummary,
+  getStream,
+  getTicks,
+  getUnderlyings,
+  postCrawlControl,
+  getCrawlStatus,
+} from "@/lib/handlers";
+import { crawlStatus } from "@/lib/queries/crawlStatus";
+
+const DAY = "2026-10-17";
+const EXPIRY = new Date("2026-12-19T00:00:00.000Z");
+const at = (hEven: number) => tehranLocalToUtc(2026, 10, 17, hEven);
+
+let db: TestDatabase | null = null;
+let prisma: PrismaClient | null = null;
+let callId = 0;
+let putId = 0;
+let farId = 0;
+const logDir = mkdtempSync(path.join(tmpdir(), "tsetmc-api-log-"));
+
+const request = (search: string) =>
+  new Request(`http://127.0.0.1:3000/api${search}`);
+
+function post(body: unknown, origin = "http://127.0.0.1:3000") {
+  return new Request("http://127.0.0.1:3000/api/crawl/control", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+beforeAll(async () => {
+  if (!(await databaseAvailable())) return;
+  process.env.DATABASE_URL = adminUrl();
+  db = await createTestDatabase();
+  prisma = db.prisma;
+
+  const underlying = await db.prisma.underlying.create({
+    data: { insCode: "17914401175772326", symbol: "اهروم", name: "آهل" },
+    select: { id: true },
+  });
+  const created = await Promise.all(
+    [
+      {
+        insCode: "1",
+        symbol: "ضهرم7054",
+        optionType: "CALL" as const,
+        strike: 41000,
+      },
+      {
+        insCode: "2",
+        symbol: "ظهرم7054",
+        optionType: "PUT" as const,
+        strike: 41000,
+      },
+      {
+        insCode: "3",
+        symbol: "ضهرم7060",
+        optionType: "CALL" as const,
+        strike: 45000,
+      },
+    ].map((row) =>
+      db!.prisma.instrument.create({
+        data: {
+          ...row,
+          underlyingId: underlying.id,
+          expiry: EXPIRY,
+          lastTradeDay: EXPIRY,
+        },
+        select: { id: true },
+      }),
+    ),
+  );
+  callId = created[0].id;
+  putId = created[1].id;
+  farId = created[2].id;
+
+  await db.prisma.tick.createMany({
+    data: [
+      { instrumentId: callId, ts: at(100000), seq: 0, price: 100, volume: 1 },
+      { instrumentId: callId, ts: at(100300), seq: 0, price: 105, volume: 2 },
+      { instrumentId: callId, ts: at(100300), seq: 1, price: 106, volume: 3 },
+      { instrumentId: putId, ts: at(100200), seq: 0, price: 50, volume: 4 },
+    ],
+  });
+  await db.prisma.dailyBar.create({
+    data: {
+      instrumentId: callId,
+      date: new Date(`${DAY}T00:00:00.000Z`),
+      priceFirst: 100,
+      priceLast: 106,
+      priceClose: 106,
+      priceHigh: 106,
+      priceLow: 100,
+      volume: 6n,
+      tradeCount: 3,
+    },
+  });
+  await db.prisma.qualityReport.createMany({
+    data: [
+      {
+        instrumentId: callId,
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "OK",
+        ticksParsed: 3,
+        ticksRejected: 0,
+        dailyTradeCount: 3,
+        matchRatio: 1,
+        notes: encodeQualityNotes({ notes: [], rejected: emptyRejections() }),
+      },
+      {
+        instrumentId: putId,
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "MISSING_RAW",
+        ticksParsed: 0,
+        ticksRejected: 0,
+        dailyTradeCount: 4,
+        matchRatio: 0,
+        notes: "raw file is missing",
+      },
+    ],
+  });
+  await db.prisma.candle.create({
+    data: {
+      instrumentId: callId,
+      timeframe: "M5",
+      bucketStart: new Date("2026-10-17T06:30:00.000Z"),
+      open: 105,
+      high: 106,
+      low: 105,
+      close: 106,
+      volume: 5n,
+      trades: 2,
+    },
+  });
+  await db.prisma.crawlJob.createMany({
+    data: [
+      {
+        key: `TICKS:1:${DAY}`,
+        kind: "TICKS",
+        insCode: "1",
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "PENDING",
+      },
+      {
+        key: `TICKS:2:${DAY}`,
+        kind: "TICKS",
+        insCode: "2",
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "PENDING",
+      },
+      {
+        key: `TICKS:3:${DAY}`,
+        kind: "TICKS",
+        insCode: "3",
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "FAILED",
+        attempts: 6,
+        httpStatus: 403,
+        lastError: "HTTP 403",
+        finishedAt: new Date("2026-10-17T05:00:00.000Z"),
+      },
+    ],
+  });
+  await ensureControl(db.prisma, ALL_JOB_KINDS);
+
+  for (const line of [
+    { key: "TICKS:1:20261017", at: "2026-10-17T05:00:00.000Z", bytes: 4000 },
+    { key: "TICKS:2:20261017", at: "2026-10-17T05:01:00.000Z", bytes: 6000 },
+  ]) {
+    appendCrawlLog(logDir, {
+      at: line.at,
+      key: line.key,
+      kind: "TICKS",
+      outcome: "DONE",
+      httpStatus: 200,
+      bytes: line.bytes,
+      durationMs: 200,
+      attempt: 1,
+    });
+  }
+});
+
+afterAll(async () => {
+  await db?.close();
+});
+
+describe("catalog endpoints", () => {
+  it("lists underlyings with contract counts", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const response = await getUnderlyings(prisma);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=60");
+    const body = await response.json();
+    expect(body.rows).toHaveLength(1);
+    expect(body.rows[0]).toMatchObject({ symbol: "اهروم", contracts: 3 });
+  });
+
+  it("filters, paginates and counts instruments", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const body = await (
+      await getInstruments(prisma, request("/instruments"))
+    ).json();
+    expect(body.total).toBe(3);
+    expect(body.rows[0].symbol).toBe("ضهرم7054");
+
+    const calls = await (
+      await getInstruments(prisma, request("/instruments?type=CALL"))
+    ).json();
+    expect(calls.total).toBe(2);
+
+    const expensive = await (
+      await getInstruments(prisma, request("/instruments?strikeMin=45000"))
+    ).json();
+    expect(expensive.rows.map((row: { strike: number }) => row.strike)).toEqual(
+      [45000],
+    );
+
+    const withTicks = await (
+      await getInstruments(prisma, request("/instruments?hasTicks=true"))
+    ).json();
+    // the two contracts that traded, with their own tick totals; 3 has none
+    expect(
+      withTicks.rows.map(
+        (row: { insCode: string; ticksTotal: number }) =>
+          `${row.insCode}:${row.ticksTotal}`,
+      ),
+    ).toEqual(["1:3", "2:1"]);
+    const withoutTicks = await (
+      await getInstruments(prisma, request("/instruments?hasTicks=false"))
+    ).json();
+    expect(
+      withoutTicks.rows.map((row: { insCode: string }) => row.insCode),
+    ).toEqual(["3"]);
+
+    const search = await (
+      await getInstruments(prisma, request("/instruments?q=7060"))
+    ).json();
+    expect(search.total).toBe(1);
+  });
+
+  it("looks an instrument up by insCode and 404s an unknown one", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const found = await getInstruments(
+      prisma,
+      request("/instruments?insCode=2"),
+    );
+    expect(found.status).toBe(200);
+    expect((await found.json()).rows[0].symbol).toBe("ظهرم7054");
+    expect(
+      (await getInstruments(prisma, request("/instruments?insCode=nope")))
+        .status,
+    ).toBe(404);
+  });
+
+  it("rejects bad instrument params instead of reaching SQL", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    for (const search of [
+      "/instruments?page=0",
+      "/instruments?pageSize=500",
+      "/instruments?pageSize=many",
+      "/instruments?type=MIXED",
+      "/instruments?expiryFrom=2026-13-99",
+      "/instruments?strikeMin=abc",
+    ]) {
+      const response = await getInstruments(prisma, request(search));
+      expect(response.status, search).toBe(400);
+      expect((await response.json()).details.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("returns one instrument with its tick, daily and quality totals", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const detail = await (await getInstrument(prisma, String(callId))).json();
+    expect(detail).toMatchObject({
+      id: callId,
+      insCode: "1",
+      optionType: "CALL",
+      tickDays: 1,
+      ticksTotal: 3,
+      dailyDays: 1,
+      qualityDays: 1,
+      underlyingSymbol: "اهروم",
+    });
+    expect((await getInstrument(prisma, "999999")).status).toBe(404);
+    expect((await getInstrument(prisma, "abc")).status).toBe(400);
+  });
+
+  it("serves daily bars and the day picker", async ({ skip }: TestContext) => {
+    if (!prisma) return skip();
+    const daily = await (
+      await getDaily(
+        prisma,
+        String(callId),
+        request(`/instruments/${callId}/daily`),
+      )
+    ).json();
+    expect(daily.rows).toHaveLength(1);
+    // volume is bigint in Postgres and a safe number on the wire
+    expect(daily.rows[0].volume).toBe(6);
+
+    const outOfRange = await getDaily(
+      prisma,
+      String(callId),
+      request(`/instruments/${callId}/daily?from=${DAY}&to=2026-10-01`),
+    );
+    expect(outOfRange.status).toBe(400);
+
+    const days = await (await getDays(prisma, String(callId))).json();
+    expect(days.rows).toEqual([{ date: DAY, ticks: 3, qualityStatus: "OK" }]);
+  });
+});
+
+describe("tick endpoints", () => {
+  it("requires a date, caps the limit and accepts only real cursors", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const noDate = await getTicks(
+      prisma,
+      String(callId),
+      request(`/instruments/${callId}/ticks`),
+    );
+    expect(noDate.status).toBe(400);
+    expect((await noDate.json()).details).toEqual([
+      "date: required, YYYY-MM-DD",
+    ]);
+
+    const tooMany = await getTicks(
+      prisma,
+      String(callId),
+      request(`/instruments/${callId}/ticks?date=${DAY}&limit=6000`),
+    );
+    expect(tooMany.status).toBe(400);
+
+    const badCursor = await getTicks(
+      prisma,
+      String(callId),
+      request(`/instruments/${callId}/ticks?date=${DAY}&cursor=%23%23%23`),
+    );
+    expect(badCursor.status).toBe(400);
+    expect((await badCursor.json()).details).toEqual([
+      "cursor: not a valid tick cursor",
+    ]);
+
+    const unknown = await getTicks(
+      prisma,
+      "424242",
+      request("/instruments/424242/ticks?date=" + DAY),
+    );
+    expect(unknown.status).toBe(404);
+  });
+
+  it("pages one day of ticks with a cursor that continues exactly", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const first = await (
+      await getTicks(
+        prisma,
+        String(callId),
+        request(`/instruments/${callId}/ticks?date=${DAY}&limit=2`),
+      )
+    ).json();
+    expect(first.rows.map((row: { price: number }) => row.price)).toEqual([
+      100, 105,
+    ]);
+    expect(first.nextCursor).toBeTruthy();
+
+    const second = await (
+      await getTicks(
+        prisma,
+        String(callId),
+        request(
+          `/instruments/${callId}/ticks?date=${DAY}&limit=2&cursor=${first.nextCursor}`,
+        ),
+      )
+    ).json();
+    expect(
+      second.rows.map(
+        (row: { price: number; seq: number }) => `${row.price}:${row.seq}`,
+      ),
+    ).toEqual(["106:1"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("answers the last traded premium at a moment, including across a gap", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const quiet = await (
+      await getLastPrice(
+        prisma,
+        String(callId),
+        request(
+          `/instruments/${callId}/last-price?at=${at(100230).toISOString()}`,
+        ),
+      )
+    ).json();
+    expect(quiet).toMatchObject({ price: 100, seq: 0 });
+    expect(quiet.note).toContain("not a bid/ask");
+
+    const beforeOpen = await (
+      await getLastPrice(
+        prisma,
+        String(callId),
+        request(
+          `/instruments/${callId}/last-price?at=${at(90000).toISOString()}`,
+        ),
+      )
+    ).json();
+    expect(beforeOpen.price).toBeNull();
+
+    const noAt = await getLastPrice(
+      prisma,
+      String(callId),
+      request(`/instruments/${callId}/last-price`),
+    );
+    expect(noAt.status).toBe(400);
+  });
+
+  it("merges the underlying's contracts into one time-ordered stream", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const all = await (
+      await getStream(
+        prisma,
+        request(`/stream?underlying=اهروم&date=${DAY}&limit=10`),
+      )
+    ).json();
+    expect(all.rows.map((row: { price: number }) => row.price)).toEqual([
+      100, 50, 105, 106,
+    ]);
+    expect(all.nextCursor).toBeNull();
+
+    const first = await (
+      await getStream(
+        prisma,
+        request(`/stream?underlying=17914401175772326&date=${DAY}&limit=2`),
+      )
+    ).json();
+    expect(first.rows.map((row: { price: number }) => row.price)).toEqual([
+      100, 50,
+    ]);
+
+    const rest = await (
+      await getStream(
+        prisma,
+        request(
+          `/stream?underlying=اهروم&date=${DAY}&limit=2&cursor=${first.nextCursor}`,
+        ),
+      )
+    ).json();
+    expect(rest.rows.map((row: { price: number }) => row.price)).toEqual([
+      105, 106,
+    ]);
+
+    expect(
+      (await getStream(prisma, request("/stream?underlying=nope&date=" + DAY)))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await getStream(
+          prisma,
+          request(`/stream?underlying=اهروم&date=${DAY}&limit=9000`),
+        )
+      ).status,
+    ).toBe(400);
+  });
+});
+
+describe("chain and candles", () => {
+  it("pairs call and put premiums per strike as of a moment", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const response = await getChain(
+      prisma,
+      request(
+        `/chain?underlying=اهروم&expiry=2026-12-19&at=${at(100230).toISOString()}`,
+      ),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.rows).toEqual([
+      {
+        strike: 41000,
+        call: {
+          instrumentId: callId,
+          symbol: "ضهرم7054",
+          insCode: "1",
+          price: 100,
+          ts: at(100000).toISOString(),
+        },
+        put: {
+          instrumentId: putId,
+          symbol: "ظهرم7054",
+          insCode: "2",
+          price: 50,
+          ts: at(100200).toISOString(),
+        },
+      },
+      {
+        strike: 45000,
+        call: {
+          instrumentId: farId,
+          symbol: "ضهرم7060",
+          insCode: "3",
+          price: null,
+          ts: null,
+        },
+        put: null,
+      },
+    ]);
+
+    for (const search of [
+      "/chain",
+      "/chain?underlying=اهروم",
+      `/chain?underlying=اهروم&expiry=2026-13-45&at=${at(100230).toISOString()}`,
+    ]) {
+      expect((await getChain(prisma, request(search))).status, search).toBe(
+        400,
+      );
+    }
+    expect(
+      (
+        await getChain(
+          prisma,
+          request(
+            `/chain?underlying=nope&expiry=2026-12-19&at=${at(100230).toISOString()}`,
+          ),
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it("reads precomputed candles and refuses an unknown timeframe", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const m5 = await (
+      await getCandles(
+        prisma,
+        String(callId),
+        request(`/instruments/${callId}/candles?tf=M5`),
+      )
+    ).json();
+    expect(m5.rows).toHaveLength(1);
+    expect(m5.rows[0]).toMatchObject({
+      open: 105,
+      close: 106,
+      volume: 5,
+      trades: 2,
+    });
+    expect(m5.rows[0].bucketStart).toBe("2026-10-17T06:30:00.000Z");
+
+    const empty = await (
+      await getCandles(
+        prisma,
+        String(callId),
+        request(`/instruments/${callId}/candles?tf=M1`),
+      )
+    ).json();
+    expect(empty.rows).toEqual([]);
+
+    expect(
+      (
+        await getCandles(
+          prisma,
+          String(callId),
+          request(`/instruments/${callId}/candles`),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await getCandles(
+          prisma,
+          String(callId),
+          request(`/instruments/${callId}/candles?tf=M30`),
+        )
+      ).status,
+    ).toBe(400);
+  });
+});
+
+describe("quality endpoints", () => {
+  it("summarizes coverage with the course checks", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const body = await (await getQualitySummary(prisma)).json();
+    expect(body.statusDays).toMatchObject({ OK: 1, MISSING_RAW: 1 });
+    expect(body.reportRows).toBe(2);
+    expect(body.daysWithTicks).toBe(1);
+    expect(body.ticksTotal).toBe(4);
+    expect(body.checks.allUnderlyingsRepresented).toBe(true);
+  });
+
+  it("returns per-day quality rows with the rejection breakdown decoded", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const body = await (
+      await getQualityInstrument(
+        prisma,
+        String(callId),
+        request(`/quality/instruments/${callId}`),
+      )
+    ).json();
+    expect(body.rows).toEqual([
+      {
+        date: DAY,
+        status: "OK",
+        ticksParsed: 3,
+        ticksRejected: 0,
+        dailyTradeCount: 3,
+        matchRatio: 1,
+        rejected: emptyRejections(),
+        notes: [],
+      },
+    ]);
+
+    const legacy = await (
+      await getQualityInstrument(
+        prisma,
+        String(putId),
+        request(`/quality/instruments/${putId}`),
+      )
+    ).json();
+    expect(legacy.rows[0].notes).toEqual(["raw file is missing"]);
+
+    expect(
+      (
+        await getQualityInstrument(
+          prisma,
+          String(callId),
+          request(`/quality/instruments/${callId}?from=nope`),
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await getQualityInstrument(
+          prisma,
+          "424242",
+          request("/quality/instruments/424242"),
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  it("lists gaps worst first and filters by status", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const all = await (
+      await getQualityGaps(prisma, request("/quality/gaps"))
+    ).json();
+    expect(all.total).toBe(2);
+    expect(all.rows.map((row: { status: string }) => row.status)).toEqual([
+      "MISSING_RAW",
+      "OK",
+    ]);
+
+    const onlyMissing = await (
+      await getQualityGaps(prisma, request("/quality/gaps?status=MISSING_RAW"))
+    ).json();
+    expect(onlyMissing.rows).toHaveLength(1);
+    expect(onlyMissing.rows[0].insCode).toBe("2");
+
+    expect(
+      (await getQualityGaps(prisma, request("/quality/gaps?status=BROKEN")))
+        .status,
+    ).toBe(400);
+  });
+});
+
+describe("crawl endpoints", () => {
+  it("reports state, queue, rate, schedule, disk and failures without caching them", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const response = await getCrawlStatus(
+      prisma,
+      new Date("2026-10-17T12:00:00.000Z"),
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = await response.json();
+    expect(body.control).toMatchObject({
+      desiredState: "PAUSED",
+      workerAlive: false,
+      blocked: false,
+    });
+    expect(body.pending).toBe(2);
+    expect(body.queue).toEqual(
+      expect.arrayContaining([
+        { kind: "TICKS", status: "PENDING", count: 2 },
+        { kind: "TICKS", status: "FAILED", count: 1 },
+      ]),
+    );
+    expect(body.recentFailures).toEqual([
+      {
+        key: "TICKS:3:2026-10-17",
+        kind: "TICKS",
+        httpStatus: 403,
+        lastError: "HTTP 403",
+        attempts: 6,
+        finishedAt: "2026-10-17T05:00:00.000Z",
+      },
+    ]);
+    expect(body.schedule.windows).toEqual(["22:00-07:00", "13:00-18:00"]);
+    expect(body.disk.freeGb).toBeGreaterThan(0);
+    expect(body.guard.tehranMarketHours).toBe(false);
+    expect(typeof body.guard.tehranNow).toBe("string");
+  });
+
+  it("measures request rate and last request from the log tail", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const status = await crawlStatus(
+      prisma,
+      new Date("2026-10-17T05:10:00.000Z"),
+      { logDir, rawDir: logDir },
+    );
+    expect(status.rate.windowSize).toBe(2);
+    expect(status.rate.avgBytesPerResponse).toBe(5000);
+    expect(status.rate.requestsPerMinute).toBe(0.2);
+    expect(status.rate.lastRequestAt).toBe("2026-10-17T05:01:00.000Z");
+    // two requests in ten observed minutes: 0.2/min, so two pending jobs need ~0.2 h
+    expect(status.rate.etaHours).toBe(0.2);
+  });
+
+  it("starts and pauses through the control row only", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const started = await postCrawlControl(prisma, post({ action: "start" }));
+    expect(started.status).toBe(200);
+    expect((await started.json()).desiredState).toBe("RUNNING");
+    expect(
+      (await (await postCrawlControl(prisma, post({ action: "start" }))).json())
+        .desiredState,
+    ).toBe("RUNNING");
+
+    const paused = await postCrawlControl(prisma, post({ action: "pause" }));
+    expect((await paused.json()).desiredState).toBe("PAUSED");
+  });
+
+  it("refuses to start a blocked crawler and clears the block only with confirm", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await setBlocked(prisma, "HTTP 429 from TICKS:1:20261017");
+
+    const conflictResponse = await postCrawlControl(
+      prisma,
+      post({ action: "start" }),
+    );
+    expect(conflictResponse.status).toBe(409);
+    expect((await conflictResponse.json()).error).toContain(
+      "Clear the block first",
+    );
+
+    const unconfirmed = await postCrawlControl(
+      prisma,
+      post({ action: "clear-block" }),
+    );
+    expect(unconfirmed.status).toBe(400);
+    expect((await unconfirmed.json()).details).toEqual([
+      "confirm: clearing a block requires confirm=true",
+    ]);
+
+    const cleared = await postCrawlControl(
+      prisma,
+      post({ action: "clear-block", confirm: true }),
+    );
+    expect(cleared.status).toBe(200);
+    expect(await cleared.json()).toMatchObject({
+      blocked: false,
+      blockedReason: null,
+    });
+
+    expect(
+      (await postCrawlControl(prisma, post({ action: "start" }))).status,
+    ).toBe(200);
+  });
+
+  it("rejects a foreign origin, a bad body and a non-JSON body", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const foreign = await postCrawlControl(
+      prisma,
+      post({ action: "pause" }, "http://evil.example"),
+    );
+    expect(foreign.status).toBe(403);
+
+    expect(
+      (await postCrawlControl(prisma, post({ action: "resume" }))).status,
+    ).toBe(400);
+    expect((await postCrawlControl(prisma, post({}))).status).toBe(400);
+    expect((await postCrawlControl(prisma, post("not json"))).status).toBe(400);
+  });
+
+  it("returns a generic 500 instead of leaking a database error", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = {
+      $queryRaw: () =>
+        Promise.reject(new Error("connection refused at /* sql */")),
+      instrument: { findUnique: () => Promise.reject(new Error("boom")) },
+      crawlControl: { findUnique: () => Promise.reject(new Error("boom")) },
+    } as unknown as PrismaClient;
+    const response = await getUnderlyings(broken);
+    expect(response.status).toBe(500);
+    const text = await response.text();
+    expect(text).not.toContain("connection refused");
+    expect(text).not.toContain("sql");
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+});

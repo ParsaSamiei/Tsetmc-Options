@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { formatYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
 import { crawlEta, type PlannedTickJob } from "@/lib/plan";
-import { enqueueTickJobs } from "./queue";
+import { enqueueTickJobs } from "@/lib/queue";
 
 export async function loadTickJobsFromDb(
   prisma: PrismaClient,

@@ -85,8 +85,10 @@ export function snapshot(
     1 / 60,
   );
   const requestsPerMinute = metrics.completed / elapsedMinutes;
-  const etaHours =
+  // pending / rate gives minutes; the report wants hours and days
+  const etaMinutes =
     requestsPerMinute > 0 ? pending / requestsPerMinute : Number.NaN;
+  const etaHours = etaMinutes / 60;
   return {
     elapsedMinutes: Math.round(elapsedMinutes * 10) / 10,
     requestsPerMinute: Math.round(requestsPerMinute * 10) / 10,

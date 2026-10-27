@@ -7,7 +7,7 @@ import {
   createTestDatabase,
   databaseAvailable,
   type TestDatabase,
-} from "./testDb";
+} from "@/lib/testDb";
 
 const DAY = "2026-10-17";
 // Tehran wall clock -> UTC, all inside one session day

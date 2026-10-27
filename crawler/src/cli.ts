@@ -25,7 +25,7 @@ import {
   pendingJobCount,
   recentFailures,
   resetStaleRunning,
-} from "./queue";
+} from "@/lib/queue";
 import { processDiscoverDay } from "./discover";
 import { ingestWatch, processInfo } from "./info";
 import { registryCounts } from "./registry";

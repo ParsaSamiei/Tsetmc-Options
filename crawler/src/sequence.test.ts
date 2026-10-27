@@ -25,7 +25,7 @@ import {
   createTestDatabase,
   databaseAvailable,
   type TestDatabase,
-} from "./testDb";
+} from "@/lib/testDb";
 
 const EXPIRY = new Date("2026-12-19T00:00:00.000Z");
 const DAY = new Date("2026-10-17T00:00:00.000Z");

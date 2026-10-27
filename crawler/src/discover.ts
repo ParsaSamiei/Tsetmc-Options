@@ -16,7 +16,7 @@ import {
   upsertFromDiscoverRow,
   upsertUnderlyingsFromDiscover,
 } from "./registry";
-import { enqueueInfoJobs } from "./queue";
+import { enqueueInfoJobs } from "@/lib/queue";
 
 export function fixtureDiscoverPath(yyyymmdd: string): string {
   return path.join(

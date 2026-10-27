@@ -7,7 +7,7 @@ import { yyyymmddToUtcDate } from "@/lib/dates";
 import { ticksJobKey } from "@/lib/plan";
 import { createFetcher } from "./http";
 import { buildJobRunner } from "./runJob";
-import { claimNextJob, enqueueTickJobs } from "./queue";
+import { claimNextJob, enqueueTickJobs } from "@/lib/queue";
 import {
   createLoopContext,
   runPendingJobs,
@@ -22,7 +22,7 @@ import {
   createTestDatabase,
   databaseAvailable,
   type TestDatabase,
-} from "./testDb";
+} from "@/lib/testDb";
 
 const INS_CODE = "637801642303120";
 const DAY = "20261017";

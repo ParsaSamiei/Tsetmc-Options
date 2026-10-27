@@ -63,10 +63,11 @@ export async function setBlocked(
   });
 }
 
+/** Also drops the stale BLOCKED state; the worker overwrites it on the next heartbeat. */
 export async function clearBlocked(prisma: PrismaClient): Promise<void> {
   await prisma.crawlControl.update({
     where: { id: CONTROL_ID },
-    data: { blocked: false, blockedReason: null },
+    data: { blocked: false, blockedReason: null, workerState: null },
   });
 }
 

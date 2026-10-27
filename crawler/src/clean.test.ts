@@ -17,7 +17,7 @@ import {
   createTestDatabase,
   databaseAvailable,
   type TestDatabase,
-} from "./testDb";
+} from "@/lib/testDb";
 
 const ZHAROM = { insCode: "637801642303120", symbol: "ضهرم7054" };
 const AHROM = { insCode: "17914401175772326", symbol: "اهروم" };

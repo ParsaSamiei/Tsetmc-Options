@@ -1,6 +1,6 @@
 import type { JobKind, PrismaClient } from "@prisma/client";
 import { formatYyyymmdd } from "@/lib/dates";
-import { completeJob, failJob, pendingJobCount } from "./queue";
+import { completeJob, failJob, pendingJobCount } from "@/lib/queue";
 import {
   appendCrawlLog,
   createMetrics,
