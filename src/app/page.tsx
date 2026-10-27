@@ -10,7 +10,9 @@ import { formatJalali, formatNumber } from "@/lib/time";
 import { overviewFigures } from "@/lib/queries/overview";
 import { collectQuality } from "@/lib/queries/quality";
 
-export const revalidate = 300;
+// The image build has no database, so a prerender is impossible; these queries are cheap
+// by design (08 forbids COUNT(*) on Tick), so per-request rendering is the honest trade.
+export const dynamic = "force-dynamic";
 
 function percent(value: number | null): string {
   return value === null

@@ -51,8 +51,12 @@ appears**. Visual identity (palette, type scale, components) is defined in `12-d
 - **Never run `COUNT(*)` on `Tick` (or any huge table) during a page request.** Use cached/precomputed
   summaries: a small `summary` computed by the cleaner/`quality` command and read by the overview
   page, or the planner estimate (`pg_class.reltuples`) clearly labelled approximate.
-- **Cache aggregate pages** (overview, quality summary) with `revalidate` of a few minutes; read
-  endpoints send `Cache-Control` (see `07`). Data is mostly static after the crawl.
+- **Aggregate pages were meant to use `revalidate` of a few minutes; as built they are
+  `force-dynamic` instead** (see "As built (Step 7)" below). The reason is that `revalidate` makes Next
+  prerender the page during `next build`, and the Docker image build has no database to read from. Since
+  the queries are already cheap by the rule above, per-request rendering costs a few tens of ms and also
+  keeps `/crawl` and the overview honest immediately after a crawl instead of up to five minutes stale.
+  Read endpoints keep sending `Cache-Control: no-store` (see `07`), so the browser never caches data.
 - Select only needed columns, avoid N+1 queries, paginate or cursor everything, cap payloads (see
   `07`), and add `EXPLAIN` checks for the tick range scan and the instrument list filters.
 - Stream with **Suspense** so the page shell renders immediately and slow sections fill in.
@@ -184,6 +188,11 @@ reviewed against the anti-AI checklist. Four things the spec did not predict:
 
 The small mark at the bottom-left of the chart is TradingView's own attribution logo, not data.
 Keep it — the lightweight-charts license asks for attribution.
+
+- **`force-dynamic`, not ISR.** The first `docker compose up --build` failed inside `npm run build`:
+  pages with `export const revalidate = 300` are prerendered at build time, and an image build has no
+  database. The host build had been hiding this because `localhost:5432` is always up here. The five
+  data pages now render per request; `/crawl` remains static because it fetches client-side.
 
 Lighthouse 12 (production standalone build, `/` and `/instruments/533`): desktop 100/100, LCP
 0.54–0.60 s, CLS 0–0.012; mobile 96/95 with LCP 2.78–2.92 s. Mobile LCP is the only target missed;

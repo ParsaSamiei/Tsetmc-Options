@@ -8,7 +8,9 @@ import { formatJalali, formatNumber } from "@/lib/time";
 import { instrumentsQuery } from "@/lib/apiSchemas";
 import { listInstruments, listUnderlyings } from "@/lib/queries/instruments";
 
-export const revalidate = 300;
+// The image build has no database, so a prerender is impossible; these queries are cheap
+// by design (08 forbids COUNT(*) on Tick), so per-request rendering is the honest trade.
+export const dynamic = "force-dynamic";
 
 type Search = Promise<{ [key: string]: string | string[] | undefined }>;
 

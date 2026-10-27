@@ -48,6 +48,8 @@ npm run dev
 
 `npm start` does **not** work: `next.config.ts` uses `output: "standalone"` for the Docker image, and Next rejects `next start` in that mode. Run the production build with `node .next/standalone/server.js` after copying `.next/static` and `public` into `.next/standalone`, or just use `docker compose up`.
 
+The five data pages are `force-dynamic` (rendered per request) rather than prerendered, because an image build has no database to read from. `/crawl` is static and fetches client-side.
+
 ## Crawler
 
 All commands run on the host (or in the `crawler` container) and need Postgres up. `--offline` reads saved fixtures / `data/raw` and never calls TSETMC. `npm run crawler -- help` lists everything.
@@ -89,7 +91,18 @@ A live one-day discover is safe: `npm run crawler -- discover --from 2023-06-14 
 
 Measured on the first real slice (20 requests, 12 tick responses): **647 B gzipped per tick response** (range 312–1,809), ~10.3 KB uncompressed. Extrapolated to the full option universe: ~226,000 requests, ~29 h of polite crawling, ~146 MB gzipped raw, ~2.3 GB uncompressed. Numbers, caveats and the Lighthouse/first-load measurements are in `docs/measurements.md`.
 
+Building the Docker images transiently needs about 5 GB of build cache — on this machine a
+`docker compose up --build` took free space from 14 GB to 9.4 GB, under the crawler's own 10 GB guard.
+`docker builder prune -f` gives it back. Do image builds when there is headroom, and not immediately
+before starting a long crawl.
+
 Docker Desktop's disk image grows and does not shrink; set a limit in Docker Desktop → Settings → Resources.
+
+## Reproducibility
+
+Verified 2026-10-27 in an isolated Compose project with its own empty volume: `up --build` →
+migrations → `--profile seed run --rm seed` → all five data routes HTTP 200 in 0.01–0.115 s, `/api/chain`
+and `/api/stream` returning real seeded rows. Procedure and results: `docs/10-local-setup-mac-docker.md`.
 
 ## Verification
 
@@ -101,7 +114,7 @@ npm run typecheck && npm run lint && npx prettier --check src && npm run test &&
 
 ## Links
 
-- Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`)
+- Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`; demo script and report outline in `docs/13-demo-and-report.md`)
 - GitHub: _add the repository URL_
 - Trello: _add the board URL_
 

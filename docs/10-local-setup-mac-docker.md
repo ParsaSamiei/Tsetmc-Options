@@ -122,11 +122,40 @@ stay running all the time while only crawling when allowed.
 - If the process dies or the Mac sleeps, simply rerun `crawl`: the queue resumes.
 - Watch the first hours of any new run: request rate, failure rate, free disk.
 
-## Reproducibility check (Step 9)
+## Reproducibility check (Step 9/10) — run 2026-10-27, passed
 
-From a clean clone: `cp .env.example .env`, `docker compose up --build`, run the seed, open
-`http://localhost:3000`, see seeded contracts, charts, and the quality page. Pinned image versions,
-no secrets in Git.
+Spec: from a clean clone, `cp .env.example .env`, `docker compose up --build`, run the seed, open
+`http://localhost:3000`, see seeded contracts, charts and the quality page. Pinned image versions, no
+secrets in Git.
+
+What was actually run, because the crawl database on this Mac must not be touched: the same
+`docker-compose.yml` under a **separate Compose project** (`-p tsetmc_repro`) with a copy that remaps
+only two host ports (db 5434, web 3100) and points `build.context` at the repo — a second compose file
+in `/tmp` needs an absolute context, since relative contexts resolve against the compose file. That
+project gets its own empty volume, so nothing in the real stack is reachable from it.
+
+| Step                                                | Result                                                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `up --build` (db, migrate, web)                     | images built, migrations applied to the empty volume, `web` up on 127.0.0.1:3100              |
+| `/api/health`                                       | `{"ok":true,"db":true}`                                                                       |
+| `--profile seed run --rm seed`                      | `seeded 1 underlyings, 6 contracts, 256 daily bars, 626 ticks, 721 candles, 183 quality rows` |
+| `/`, `/instruments`, `/quality`, `/chain`, `/crawl` | HTTP 200, 0.01–0.11 s, real content                                                           |
+| `/api/instruments/{id}/ticks`                       | rows + `nextCursor`; `/days` reports both seeded dates `OK`                                   |
+| `/api/chain`, `/api/stream`                         | real strikes and merged tick streams from the seed data                                       |
+| missing required params                             | `{"error":"Invalid request","details":[…]}` — validation works as designed                    |
+| teardown                                            | `down -v --rmi local`, then `builder prune` — back to 1 image / 1 volume                      |
+
+**First attempt failed, and the failure was a real bug**: `npm run build` inside `Dockerfile.web`
+prerendered the pages (they had `export const revalidate = 300`), which needs a database — and no
+database is reachable during an image build. It only worked on the host because the host has
+`localhost:5432` up. The five data pages now declare `export const dynamic = "force-dynamic"`, so they
+render per request; `/crawl` stays static (it fetches client-side) and every route handler was already
+dynamic in Next 15.
+
+**Disk cost, worth knowing before Step 8**: the build took free space from 14 GB to 9.4 GB — below the
+crawler's own 10 GB guard — because of ~4.9 GB of build cache plus image layers. `docker builder prune
+-f` brought it back to 13 GB. Do image builds on a day with headroom, and never immediately before
+starting a long crawl.
 
 ## Troubleshooting
 

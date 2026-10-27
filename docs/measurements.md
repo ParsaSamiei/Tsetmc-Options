@@ -82,17 +82,38 @@ First-load JS shared by every route: 102 kB.
 | `/chain`            | 176 B       | 102 kB        |
 | `/crawl`            | 2.58 kB     | 109 kB        |
 
-Lighthouse 12, production `next start` standalone server, real data:
+Lighthouse 12, production standalone server (`node .next/standalone/server.js`, not `next start`),
+real data, re-measured after the pages moved to per-request rendering:
 
 | Page               | Form factor | Performance | FCP    | LCP      | CLS    | TBT   |
 | ------------------ | ----------- | ----------- | ------ | -------- | ------ | ----- |
-| `/`                | desktop     | 100         | 205 ms | 538 ms   | 0      | 0 ms  |
-| `/instruments/533` | desktop     | 100         | 248 ms | 603 ms   | 0.012  | 0 ms  |
-| `/`                | mobile      | 96          | 761 ms | 2,780 ms | 0      | 2 ms  |
-| `/instruments/533` | mobile      | 95          | 912 ms | 2,921 ms | 0.0005 | 35 ms |
+| `/`                | desktop     | 100         | 213 ms | 558 ms   | 0.011  | 0 ms  |
+| `/instruments/533` | desktop     | 100         | 255 ms | 618 ms   | 0.012  | 0 ms  |
+| `/`                | mobile      | 96          | 755 ms | 2,778 ms | 0      | 3 ms  |
+| `/instruments/533` | mobile      | 95          | 910 ms | 2,927 ms | 0.0005 | 13 ms |
+
+With `export const revalidate = 300` (prerendered at build) the same four runs gave LCP 538 / 603 /
+2,780 / 2,921 ms and the same scores, so rendering per request costs about 20 ms on the two desktop
+pages and nothing measurable on mobile. That cost bought the Docker image build a way to succeed
+without a database (see `10-local-setup-mac-docker.md`), and the first-load JS table above is
+unchanged by the switch.
 
 The desktop numbers meet the docs/08 targets (LCP under 2.5 s, CLS under 0.1, score 90 or better).
 Mobile misses only on LCP, and the largest contentful element on both pages is a plain text
 paragraph: under simulated 4G the page paints, then repaints when the Vazirmatn webfont arrives.
 INP is not produced by lab runs; the interactive surfaces here are one fetch per control, so the
 measured total blocking time (0 to 35 ms) is the closest available signal.
+
+## Clean-clone reproducibility check (2026-10-27)
+
+Run in an isolated Compose project with its own empty volume and remapped host ports, so the crawl
+database was never reachable from it. Full procedure and results are in
+`10-local-setup-mac-docker.md`.
+
+| Measurement                          | Value                                                                               |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| Image build (`db`, `migrate`, `web`) | succeeds; migrations applied to the empty volume                                    |
+| Seed inside Docker                   | 1 underlying, 6 contracts, 256 daily bars, 626 ticks, 721 candles, 183 quality rows |
+| Page render time, seeded data        | 0.011–0.115 s for `/`, `/instruments`, `/quality`, `/chain`, `/crawl`               |
+| Free disk during the build           | 14 GB → 9.4 GB (build cache ~4.9 GB), back to 13 GB after `docker builder prune -f` |
+| First attempt                        | failed: build-time prerender needed a database — fixed with `force-dynamic`         |
