@@ -11,7 +11,7 @@ import {
   isTehranMarketHours,
   noteOutcome,
   freeDiskGb,
-} from "./guards";
+} from "@/lib/guards";
 import { createFetcher } from "./http";
 import {
   claimJob,
@@ -38,7 +38,7 @@ import {
   ensureControl,
   isWorkerAlive,
   readControl,
-} from "./control";
+} from "@/lib/control";
 import { buildJobRunner, type ClaimedJob } from "./runJob";
 import {
   createLoopContext,
@@ -46,11 +46,15 @@ import {
   type JobLoopContext,
 } from "./worker";
 import { runWorker } from "./work";
-import { formatSchedule, parseSchedule } from "./schedule";
-import { snapshot } from "./log";
+import { formatSchedule, parseSchedule } from "@/lib/schedule";
+import { snapshot } from "@/lib/crawlLog";
 import { cleanTicks } from "./clean";
 import { openPool } from "./copy";
-import { collectQuality, qualityGapCsv, qualityMarkdown } from "./quality";
+import {
+  collectQuality,
+  qualityGapCsv,
+  qualityMarkdown,
+} from "@/lib/queries/quality";
 import { buildCandles, dayBounds } from "./candles";
 import { isTimeframe, TIMEFRAMES } from "@/lib/candles";
 

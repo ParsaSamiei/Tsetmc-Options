@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatSchedule, isWithinSchedule, parseSchedule } from "./schedule";
+import {
+  formatSchedule,
+  isWithinSchedule,
+  parseSchedule,
+} from "@/lib/schedule";
 
 const at = (hour: number, minute: number) =>
   new Date(2026, 9, 26, hour, minute, 0, 0);

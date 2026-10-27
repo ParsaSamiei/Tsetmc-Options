@@ -1,4 +1,12 @@
-import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
@@ -102,4 +110,62 @@ export function formatProgress(line: JobLogLine, snap: Snapshot): string {
     `${line.key} ${line.outcome} http=${line.httpStatus} bytes=${line.bytes}`,
     `pending=${snap.pending} rate=${snap.requestsPerMinute}/min eta=${eta}`,
   ].join("  ");
+}
+
+const TAIL_BYTES = 64 * 1024;
+
+/**
+ * The web app cannot see the worker's in-memory metrics, so `/api/crawl/status` measures the
+ * same things from the log tail: the last requests, their rate and their size.
+ */
+export function readRecentCrawlLog(logDir: string, limit = 200): JobLogLine[] {
+  const file = path.join(logDir, "crawl.jsonl");
+  let text = "";
+  let truncated = false;
+  try {
+    const stats = statSync(file);
+    const start = Math.max(0, stats.size - TAIL_BYTES);
+    truncated = start > 0;
+    const fd = openSync(file, "r");
+    try {
+      const buffer = Buffer.alloc(stats.size - start);
+      readSync(fd, buffer, 0, buffer.length, start);
+      text = buffer.toString("utf8");
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const lines = text.split("\n").filter((line) => line.trim() !== "");
+  // a tail read starts in the middle of a line, and the worker appends while we read
+  if (truncated) lines.shift();
+  const parsed: JobLogLine[] = [];
+  for (const line of lines.slice(-limit)) {
+    try {
+      const value = JSON.parse(line) as JobLogLine;
+      if (typeof value.at === "string" && typeof value.outcome === "string") {
+        parsed.push(value);
+      }
+    } catch {
+      // ignore a torn line rather than fail the status endpoint
+    }
+  }
+  return parsed;
+}
+
+/** Rate and ETA from the observed log window, using the same definition as the CLI. */
+export function snapshotFromLines(
+  lines: JobLogLine[],
+  pending: number,
+  nowMs = Date.now(),
+): Snapshot & { lastRequestAt: string | null } {
+  const last = lines.length > 0 ? lines[lines.length - 1] : null;
+  const firstMs = lines.length > 0 ? new Date(lines[0].at).getTime() : nowMs;
+  const metrics = createMetrics(Number.isFinite(firstMs) ? firstMs : nowMs);
+  for (const line of lines) recordOutcome(metrics, line.outcome, line.bytes);
+  return {
+    ...snapshot(metrics, pending, nowMs),
+    lastRequestAt: last ? last.at : null,
+  };
 }

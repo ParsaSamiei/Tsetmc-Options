@@ -12,7 +12,7 @@ import {
   isWorkerAlive,
   readControl,
   setDesiredState,
-} from "./control";
+} from "@/lib/control";
 import { allowedKinds, runWorker } from "./work";
 import { startMockServer, type MockServer } from "./mockServer";
 import {

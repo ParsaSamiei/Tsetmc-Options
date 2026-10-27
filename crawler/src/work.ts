@@ -5,7 +5,7 @@ import {
   setBlocked,
   setDesiredState,
   writeHeartbeat,
-} from "./control";
+} from "@/lib/control";
 import {
   blockedMessage,
   decideWorkerState,
@@ -14,13 +14,13 @@ import {
   type JobLoopContext,
 } from "./worker";
 import { claimNextJob, pendingJobCount } from "./queue";
-import { freeDiskGb, isTehranMarketHours } from "./guards";
+import { freeDiskGb, isTehranMarketHours } from "@/lib/guards";
 import {
   formatSchedule,
   isWithinSchedule,
   parseSchedule,
   type LocalWindow,
-} from "./schedule";
+} from "@/lib/schedule";
 
 export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

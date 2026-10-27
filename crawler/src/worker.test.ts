@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decideWorkerState } from "./worker";
 import { allowedKinds } from "./work";
-import { isWorkerAlive } from "./control";
+import { isWorkerAlive } from "@/lib/control";
 
 const open = {
   blocked: false,

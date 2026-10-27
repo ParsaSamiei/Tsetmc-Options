@@ -8,7 +8,11 @@ import { formatYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
 import { decodeQualityNotes } from "@/lib/qualityNotes";
 import { cleanTicks, reportMissingRaw } from "./clean";
 import { ticksRelative, writeGzipAtomic } from "./rawStore";
-import { collectQuality, qualityGapCsv, qualityMarkdown } from "./quality";
+import {
+  collectQuality,
+  qualityGapCsv,
+  qualityMarkdown,
+} from "@/lib/queries/quality";
 import {
   createTestDatabase,
   databaseAvailable,

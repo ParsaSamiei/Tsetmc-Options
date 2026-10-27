@@ -229,7 +229,7 @@ it("measures bytes per response and rate so the disk estimate uses real numbers"
   const { ctx } = await prepare(() => ({ status: 200, body: TICKS_BODY }));
   await run(ctx, 1);
 
-  const { snapshot } = await import("./log");
+  const { snapshot } = await import("@/lib/crawlLog");
   const measured = snapshot(ctx.metrics, 0);
   expect(measured.avgBytesPerResponse).toBe(Buffer.byteLength(TICKS_BODY));
   expect(measured.requestsPerMinute).toBeGreaterThan(0);

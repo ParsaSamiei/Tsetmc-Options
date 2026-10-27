@@ -1,5 +1,5 @@
 import { TSETMC_HEADERS } from "@/lib/tsetmc";
-import { classifyHttpBody } from "./guards";
+import { classifyHttpBody } from "@/lib/guards";
 
 export type Fetched = {
   status: number;

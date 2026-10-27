@@ -8,15 +8,15 @@ import {
   snapshot,
   type JobLogLine,
   type Metrics,
-} from "./log";
+} from "@/lib/crawlLog";
 import { asCrawlError, CrawlError } from "./errors";
 import {
   freeDiskGb,
   isTehranMarketHours,
   noteOutcome,
   type CircuitState,
-} from "./guards";
-import { isWithinSchedule, type LocalWindow } from "./schedule";
+} from "@/lib/guards";
+import { isWithinSchedule, type LocalWindow } from "@/lib/schedule";
 import { tickFileIsUsable } from "./ticks";
 import type { ClaimedJob, JobRunner } from "./runJob";
 
