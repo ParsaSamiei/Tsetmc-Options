@@ -11,7 +11,7 @@ export default function InstrumentLoading() {
     <PageShell title={fa.nav.instruments}>
       <div className="space-y-8">
         <FiguresSkeleton count={3} />
-        <div className="grid gap-8 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <ChartSkeleton />
           </div>

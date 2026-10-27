@@ -5,7 +5,7 @@ import { fa } from "@/lib/fa";
 export default function QualityLoading() {
   return (
     <PageShell title={fa.quality.title}>
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <div>
           <Skeleton className="h-7 w-40" />
           {Array.from({ length: 5 }, (_, index) => (

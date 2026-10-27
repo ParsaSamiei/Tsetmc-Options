@@ -103,7 +103,7 @@ async function QualitySections() {
   ];
 
   return (
-    <div className="grid gap-8 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
       <section>
         <h2 className="text-text text-[20px] leading-[28px] font-medium">
           {fa.overview.checks}
@@ -120,7 +120,7 @@ async function QualitySections() {
               <dd className="text-text text-sm leading-[22px] tabular-nums">
                 {check.value}{" "}
                 <span className={check.passed ? "text-up" : "text-warn"}>
-                  {check.passed ? "✓" : "!"}
+                  {check.passed ? "✓" : "✗"}
                 </span>
               </dd>
             </div>
@@ -138,7 +138,7 @@ async function QualitySections() {
               <div className="text-text-muted flex justify-between text-sm leading-[22px]">
                 <span>{formatNumber(year.jalaliYear)}</span>
                 <span className="tabular-nums">
-                  {formatNumber(year.contractsCovered)} /{" "}
+                  {formatNumber(year.contractsCovered)} {fa.units.of}{" "}
                   {formatNumber(year.contracts)}
                 </span>
               </div>

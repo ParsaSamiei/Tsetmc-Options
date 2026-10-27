@@ -63,9 +63,16 @@ export function PriceChart({
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const host = useRef<HTMLDivElement | null>(null);
+  // The host only exists once candles have arrived, so chart creation waits for that commit.
+  const [hostReady, setHostReady] = useState(false);
   const chart = useRef<IChartApi | null>(null);
   const candles = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumes = useRef<ISeriesApi<"Histogram"> | null>(null);
+
+  function attachHost(node: HTMLDivElement | null) {
+    host.current = node;
+    setHostReady(node !== null);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -90,7 +97,7 @@ export function PriceChart({
   }, [instrumentId, timeframe, day, reload]);
 
   useEffect(() => {
-    if (!host.current) return;
+    if (!hostReady || !host.current) return;
     const instance = createChart(host.current, {
       autoSize: true,
       layout: {
@@ -128,14 +135,17 @@ export function PriceChart({
       wickUpColor: token("--up", "#5DB46A"),
       wickDownColor: token("--down", "#E5604D"),
       borderVisible: false,
-      priceFormat: { type: "volume" },
+      priceFormat: { type: "price", precision: 0, minMove: 1 },
     });
     volumes.current = instance.addSeries(HistogramSeries, {
       priceFormat: { type: "volume" },
-      priceScaleId: "volume",
+      // An empty scale id makes this the overlay scale, so volumes never get their own axis.
+      priceScaleId: "",
+      priceLineVisible: false,
+      lastValueVisible: false,
       color: `${token("--chart-2", "#7A93AD")}66`,
     });
-    instance.priceScale("volume").applyOptions({
+    instance.priceScale("").applyOptions({
       scaleMargins: { top: 0.8, bottom: 0 },
     });
     return () => {
@@ -144,7 +154,7 @@ export function PriceChart({
       candles.current = null;
       volumes.current = null;
     };
-  }, []);
+  }, [hostReady]);
 
   useEffect(() => {
     if (!candles.current || !volumes.current || rows === null) return;
@@ -164,7 +174,7 @@ export function PriceChart({
       })),
     );
     chart.current?.timeScale().fitContent();
-  }, [rows]);
+  }, [rows, hostReady]);
 
   return (
     <section aria-label={fa.contract.chart}>
@@ -213,9 +223,13 @@ export function PriceChart({
           dir="ltr"
           className="border-border bg-surface rounded-panel border p-2"
         >
-          <div ref={host} className="h-[280px] w-full md:h-[420px]" />
-          <p className="text-text-muted px-2 pt-1 text-xs leading-[18px]">
-            {formatNumber(rows.length)} {fa.units.trades} ({fa.units.rials})
+          <div ref={attachHost} className="h-[280px] w-full md:h-[420px]" />
+          <p
+            dir="rtl"
+            className="text-text-muted px-2 pt-1 text-xs leading-[18px]"
+          >
+            {formatNumber(rows.length)} {fa.units.trades}
+            <span className="ms-3">{fa.contract.priceUnit}</span>
           </p>
         </div>
       )}

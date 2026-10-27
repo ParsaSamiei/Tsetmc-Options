@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { Button } from "@/components/States";
 import { fa } from "@/lib/fa";
-import { TEHRAN_OFFSET_MS, formatNumber, formatTehranTime } from "@/lib/time";
+import {
+  TEHRAN_OFFSET_MS,
+  formatJalali,
+  formatNumber,
+  formatTehranTime,
+} from "@/lib/time";
 
 type Answer = {
   price: number | null;
@@ -60,7 +65,8 @@ export function LastPriceWidget({
             htmlFor="at"
             className="text-text-muted block text-xs leading-[18px]"
           >
-            {fa.contract.lastPriceAt} ({fa.chain.day}: {day})
+            {fa.contract.lastPriceAt} ({fa.chain.day}:{" "}
+            {formatJalali(new Date(`${day}T12:00:00Z`))})
           </label>
           <input
             id="at"

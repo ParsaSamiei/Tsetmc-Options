@@ -5,7 +5,7 @@ import { QualityBadge } from "@/components/QualityBadge";
 import { EmptyState } from "@/components/States";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
-import { formatNumber } from "@/lib/time";
+import { formatJalali, formatNumber } from "@/lib/time";
 import { collectQuality } from "@/lib/queries/quality";
 import { qualityGaps } from "@/lib/queries/instruments";
 
@@ -20,6 +20,15 @@ const STATUSES = [
   "NO_DAILY",
   "PARSE_ERROR",
 ] as const;
+
+/** The bar takes the status tone, so a wall of missing raw files never reads as success. */
+const BAR_TONE: Record<string, string> = {
+  OK: "bg-up",
+  MISMATCH: "bg-warn",
+  MISSING_RAW: "bg-danger",
+  NO_DAILY: "bg-chart-2",
+  PARSE_ERROR: "bg-danger",
+};
 
 function percent(value: number | null): string {
   return value === null
@@ -78,7 +87,7 @@ export default async function QualityPage({
       {metrics.reportRows === 0 ? (
         <EmptyState title={fa.noData} hint={fa.quality.reportEmpty} />
       ) : (
-        <div className="grid gap-8 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
           <section>
             <h2 className="text-text text-[20px] leading-[28px] font-medium">
               {fa.quality.checks}
@@ -96,15 +105,15 @@ export default async function QualityPage({
               />
               <Row
                 label={fa.overview.underlyings}
-                value={`${formatNumber(metrics.underlyingsRepresented)} / ${formatNumber(metrics.underlyingTotal)}`}
+                value={`${formatNumber(metrics.underlyingsRepresented)} ${fa.units.of} ${formatNumber(metrics.underlyingTotal)}`}
                 passed={metrics.checks.allUnderlyingsRepresented}
               />
               <Row
                 label={fa.contract.expiry}
                 value={
                   metrics.checks.expiredContractsCovered
-                    ? fa.quality.pass
-                    : fa.quality.target
+                    ? fa.quality.reached
+                    : fa.quality.notReached
                 }
                 passed={metrics.checks.expiredContractsCovered}
               />
@@ -160,7 +169,7 @@ export default async function QualityPage({
                     </div>
                     <div className="bg-surface-raised rounded-badge mt-1 h-2 w-full overflow-hidden">
                       <div
-                        className="bg-accent h-full"
+                        className={`h-full ${BAR_TONE[entry] ?? "bg-accent"}`}
                         style={{ width: `${Math.round(ratio * 100)}%` }}
                         aria-hidden="true"
                       />
@@ -196,7 +205,7 @@ export default async function QualityPage({
                 <Row
                   key={year.jalaliYear}
                   label={formatNumber(year.jalaliYear)}
-                  value={`${formatNumber(year.contractsCovered)} / ${formatNumber(year.contracts)}`}
+                  value={`${formatNumber(year.contractsCovered)} ${fa.units.of} ${formatNumber(year.contracts)}`}
                 />
               ))}
             </dl>
@@ -228,7 +237,8 @@ export default async function QualityPage({
                     {
                       key: "day",
                       header: fa.quality.day,
-                      cell: (row) => row.date,
+                      cell: (row) =>
+                        formatJalali(new Date(`${row.date}T12:00:00Z`)),
                     },
                     {
                       key: "status",

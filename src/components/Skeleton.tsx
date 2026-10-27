@@ -92,7 +92,7 @@ export function ChartSkeleton({ timeframes = 4 }: { timeframes?: number }) {
 export function FilterSkeleton({ fields = 5 }: { fields?: number }) {
   return (
     <LoadingRegion label={fa.loading}>
-      <div className="border-border bg-surface rounded-panel grid gap-4 border p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="border-border bg-surface rounded-panel grid grid-cols-1 gap-4 border p-4 sm:grid-cols-2 lg:grid-cols-5">
         {Array.from({ length: fields }, (_, index) => (
           <div key={index}>
             <Skeleton className="h-4 w-20" />
@@ -133,7 +133,7 @@ export function CrawlSkeleton() {
           <Skeleton className="h-9 w-28" />
         </div>
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <TableSkeleton rows={4} columns={3} />
         <SectionSkeleton />
       </div>

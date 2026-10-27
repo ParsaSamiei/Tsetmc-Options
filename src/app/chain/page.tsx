@@ -3,7 +3,12 @@ import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/States";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
-import { TEHRAN_OFFSET_MS, formatNumber, formatTehranTime } from "@/lib/time";
+import {
+  TEHRAN_OFFSET_MS,
+  formatJalali,
+  formatNumber,
+  formatTehranTime,
+} from "@/lib/time";
 import { listUnderlyings } from "@/lib/queries/instruments";
 import {
   daysForUnderlying,
@@ -29,6 +34,10 @@ type ChainLine = {
 const FIELD =
   "rounded-control border-border bg-surface text-text min-h-11 w-full border px-2 text-sm leading-[22px] md:min-h-9";
 const LABEL = "text-text-muted block text-xs leading-[18px]";
+
+function jalali(isoDate: string): string {
+  return formatJalali(new Date(`${isoDate}T12:00:00Z`));
+}
 
 function Leg({ leg }: { leg: ChainRow | null }) {
   if (!leg || leg.price === null) {
@@ -56,6 +65,7 @@ export default async function ChainPage({
   const selected =
     underlyings.find((row) => row.symbol === query.underlying) ??
     underlyings.find((row) => row.insCode === query.underlying) ??
+    underlyings.find((row) => row.contractsWithTicks > 0) ??
     underlyings[0];
 
   const [expiries, days] = selected
@@ -108,7 +118,7 @@ export default async function ChainPage({
 
   return (
     <PageShell title={fa.chain.title}>
-      <form className="border-border bg-surface rounded-panel grid gap-4 border p-4 sm:grid-cols-2 lg:grid-cols-5">
+      <form className="border-border bg-surface rounded-panel grid grid-cols-1 gap-4 border p-4 sm:grid-cols-2 lg:grid-cols-5">
         <div>
           <label className={LABEL} htmlFor="underlying">
             {fa.chain.underlying}
@@ -141,7 +151,7 @@ export default async function ChainPage({
             ) : null}
             {expiries.map((row) => (
               <option key={row.expiry} value={row.expiry}>
-                {row.expiry}
+                {jalali(row.expiry)}
               </option>
             ))}
           </select>
@@ -152,11 +162,11 @@ export default async function ChainPage({
           </label>
           <select id="day" name="day" className={FIELD} defaultValue={day}>
             {days.length === 0 ? (
-              <option value="">{fa.quality.gapsEmpty}</option>
+              <option value="">{fa.chain.noDays}</option>
             ) : null}
             {days.map((row) => (
               <option key={row.date} value={row.date}>
-                {row.date}
+                {jalali(row.date)}
               </option>
             ))}
           </select>
@@ -190,6 +200,8 @@ export default async function ChainPage({
       <div className="mt-6">
         {underlyings.length === 0 ? (
           <EmptyState title={fa.noData} hint={fa.noDataHint} />
+        ) : days.length === 0 ? (
+          <EmptyState title={fa.chain.noDays} hint={fa.chain.noDaysHint} />
         ) : strikes.length === 0 ? (
           <EmptyState title={fa.chain.pickFirst} hint={fa.chain.empty} />
         ) : (

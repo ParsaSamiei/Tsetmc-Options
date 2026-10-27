@@ -51,7 +51,7 @@ async function List({ searchParams }: { searchParams: Search }) {
           <summary className="text-text cursor-pointer px-4 py-3 text-sm leading-[22px] font-medium">
             {fa.instruments.filters}
           </summary>
-          <div className="grid gap-4 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className={LABEL} htmlFor="underlying">
                 {fa.instruments.underlying}

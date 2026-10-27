@@ -48,6 +48,11 @@ type Action = "start" | "pause" | "clear-block";
 
 const POLL_MS = 5_000;
 
+/** The crawler reports its windows as ASCII clock ranges; every digit shown to the user is Persian. */
+function faDigits(text: string): string {
+  return text.replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+}
+
 function workerStateLabel(state: string | null): string {
   switch (state) {
     case "RUNNING":
@@ -217,7 +222,7 @@ export function CrawlPanel() {
       );
     }
     return (
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Skeleton className="h-28 w-full" />
         <Skeleton className="h-40 w-full" />
         <Skeleton className="h-32 w-full" />
@@ -232,7 +237,7 @@ export function CrawlPanel() {
   const busy = pendingAction !== null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {blocked ? (
         <div role="alert" className="border-danger rounded-panel border p-4">
           <p className="text-danger text-sm leading-[22px] font-medium">
@@ -277,9 +282,6 @@ export function CrawlPanel() {
           />
         </dl>
         <p className="text-text-muted mt-4 text-xs leading-[18px]">
-          {workerAlive ? fa.crawl.workerAlive : fa.crawl.workerDead}
-        </p>
-        <p className="text-text-muted mt-1 text-xs leading-[18px]">
           {fa.crawl.refreshNote}
         </p>
 
@@ -351,7 +353,7 @@ export function CrawlPanel() {
         ) : null}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section>
           <h2 className="text-text text-[20px] leading-[28px] font-medium">
             {fa.crawl.queue}
@@ -378,12 +380,12 @@ export function CrawlPanel() {
           <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4">
             <Measure
               label={fa.units.requestsPerMinute}
-              value={status.rate.requestsPerMinute.toFixed(1)}
+              value={formatNumber(status.rate.requestsPerMinute)}
             />
             <Measure
               label={fa.crawl.eta}
               value={
-                status.rate.etaHours === null
+                status.pending === 0 || status.rate.etaHours === null
                   ? "—"
                   : `${formatNumber(Math.round(status.rate.etaHours))} ${fa.units.hours}`
               }
@@ -416,18 +418,23 @@ export function CrawlPanel() {
         </section>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section>
           <h2 className="text-text text-[20px] leading-[28px] font-medium">
             {fa.crawl.schedule}
           </h2>
-          <ul className="text-text mt-3 grid gap-1 text-sm leading-[22px] tabular-nums">
+          <ul className="text-text mt-3 grid grid-cols-1 gap-1 text-sm leading-[22px] tabular-nums">
             {status.schedule.windows.map((window) => (
-              <li key={window}>{window}</li>
+              <li key={window}>
+                <span dir="ltr">{faDigits(window)}</span>
+              </li>
             ))}
           </ul>
           <p className="text-text-muted mt-3 text-xs leading-[18px]">
-            {fa.crawl.marketBlackout}: {status.schedule.marketHoursBlackout}
+            {fa.crawl.marketBlackout}:{" "}
+            <span dir="ltr">
+              {faDigits(status.schedule.marketHoursBlackout)}
+            </span>
           </p>
         </section>
 

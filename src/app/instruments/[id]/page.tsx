@@ -159,14 +159,22 @@ async function DayQuality({ id, day }: { id: number; day: string }) {
   const reasons = Object.entries(row.rejected).filter(([, count]) => count > 0);
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         <QualityBadge status={row.status} />
-        <span className="text-text-muted text-xs leading-[18px] tabular-nums">
-          {formatNumber(row.ticksParsed)} {fa.units.ticks}
-          {row.dailyTradeCount !== null
-            ? ` / ${formatNumber(row.dailyTradeCount)}`
-            : ""}
+        <span className="text-text-muted text-xs leading-[18px]">
+          {fa.quality.parsed}{" "}
+          <span className="text-text tabular-nums">
+            {formatNumber(row.ticksParsed)}
+          </span>
         </span>
+        {row.dailyTradeCount !== null ? (
+          <span className="text-text-muted text-xs leading-[18px]">
+            {fa.quality.dailyCount}{" "}
+            <span className="text-text tabular-nums">
+              {formatNumber(row.dailyTradeCount)}
+            </span>
+          </span>
+        ) : null}
       </div>
       {reasons.length > 0 ? (
         <ul className="text-text-muted space-y-1 text-xs leading-[18px]">
@@ -221,7 +229,7 @@ export default async function InstrumentPage({
             <DaySelector days={days} />
           </Suspense>
 
-          <div className="grid gap-8 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
             <div className="lg:col-span-2">
               <h2 className="text-text mb-3 text-[20px] leading-[28px] font-medium">
                 {fa.contract.chart}
