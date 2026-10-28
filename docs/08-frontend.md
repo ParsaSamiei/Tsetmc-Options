@@ -14,15 +14,26 @@ appears**. Visual identity (palette, type scale, components) is defined in `12-d
 - Persian font: **Vazirmatn, self-hosted** (font files in the repo, loaded via `next/font/local`).
   Do **not** depend on Google Fonts or other external CDNs (they may be unreachable).
 - **Numbers**: show Persian digits in text and tables via `Intl.NumberFormat('fa-IR')`; use thousands
-  separators. Keep a single `formatNumber`/`formatPrice` helper.
+  separators. Keep a single `formatNumber`/`formatPrice` helper. **Years are identifiers, not
+  quantities**: format them without grouping (`formatYear` → ۱۴۰۵, never ۱٬۴۰۵).
 - **Dates**: show Jalali dates via `Intl.DateTimeFormat('fa-IR-u-ca-persian', { timeZone:
 'Asia/Tehran' })`; no extra library needed. Keep one `formatJalali` helper in `src/lib/time.ts`.
   Time of day shown in Tehran local time (HH:mm:ss).
-- API/URL/query values stay Gregorian ISO (`2025-03-21`); the UI converts at the edge. Date pickers
-  accept Jalali input and convert (build a small Jalali picker or use a month/day select list; do
-  not add a heavy date library without a reason).
+- API/URL/query values stay Gregorian ISO (`2025-03-21`); the UI converts at the edge. Date filters
+  are three Jalali selects (year/month/day) posting a hidden ISO value — the instruments expiry
+  range and the crawl enqueue from/to work this way — and month lengths and leap years come from
+  `jalaliMonth`, so no date library is needed. Years start at 1401, where the dataset starts.
 - **Charts stay LTR**: wrap chart containers in `dir="ltr"` (time axis runs left to right) while
   labels and surrounding text stay RTL.
+- **Isolate machine tokens**: clock ranges, time zones, URLs, job keys and code are LTR runs. Never
+  paste a raw API string (`09:00-12:30 Asia/Tehran`) into a Persian sentence — the bidi algorithm
+  moves the punctuation and the colon, so the line reads backwards. Put the meaning in `fa.ts` as a
+  Persian sentence with Persian digits (`بازار تهران ۰۹:۰۰ تا ۱۲:۳۰`) and keep the machine string out
+  of the text; when it must appear, wrap just that token in `<span dir="ltr">`.
+- **Time-of-day inputs are an explicit hour/minute pair** (`TimeField`), not `input[type="time"]`:
+  the native control lays its segments out by the browser's own direction rules, so in an RTL page
+  some browsers read it minute-first, and it shows Latin digits. The pair sits in a `dir="ltr"` row
+  with Persian digits, so the order and the numerals match the rest of the UI.
 - Sort Persian text with `localeCompare('fa')` where relevant.
 
 ## Responsive design (mobile-first)
@@ -35,7 +46,9 @@ appears**. Visual identity (palette, type scale, components) is defined in `12-d
 - **Filters** (instrument list, quality, chain): inline bar on desktop, a "filters" button opening a
   drawer on mobile; state lives in the URL query string so views are shareable and server-rendered.
 - **Tables**: on small screens show the essential columns only (tick table: time, price, volume) or
-  switch to stacked cards; secondary columns appear from `md` up.
+  switch to stacked cards; secondary columns appear from `md` up. The instruments list keeps the
+  strike with the contract name on phones: the strike column is hidden below `sm` and the value sits
+  under the symbol, so a contract stays identifiable without horizontal scrolling.
 - **Charts**: fill their container width, re-fit on resize (`ResizeObserver`), height adapts
   (e.g. ~280 px on phones, ~420 px on desktop); timeframe buttons wrap or scroll horizontally.
 - Touch targets at least 44×44 px; use `min-h-dvh` (not `100vh`); fluid spacing; readable base font
@@ -91,14 +104,14 @@ and widths), so there is no layout shift when data arrives.
 
 ## Pages
 
-| Route               | Content                                                                                                                                                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `/`                 | overview: counts (underlyings, contracts, days with ticks, total ticks), coverage summary, link to quality and crawl status                                                                                                                      |
-| `/instruments`      | filterable list: underlying, call/put, expiry range, strike range, search by symbol, "has ticks" toggle; paginated table                                                                                                                         |
-| `/instruments/[id]` | contract page: header (symbol, underlying, type, strike, expiry), day selector (only days with ticks), price chart (candles with timeframe switcher, or tick line), tick table for the selected day, daily bars table, last-price-at-time widget |
-| `/quality`          | data-quality dashboard: Pass/Target/Excellent checks, coverage by underlying and by month, status breakdown, worst-gaps table (links to contracts)                                                                                               |
-| `/chain`            | option chain: choose underlying, expiry, day and time; strikes in the middle, Call premium on one side and Put on the other (last traded price as of that time, empty when no trade yet)                                                         |
-| `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons, and a form that queues `DISCOVER_DAY`/`DAILY_HISTORY`/`TICKS` jobs for a date range (preview first, then confirm)    |
+| Route               | Content                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`                 | overview: counts (underlyings, contracts, days with ticks, total ticks), coverage summary, link to quality and crawl status                                                                                                                                                                                                                                             |
+| `/instruments`      | filterable list: underlying, call/put, expiry range, strike range, search by symbol, "has ticks" toggle; paginated table                                                                                                                                                                                                                                                |
+| `/instruments/[id]` | contract page: header (symbol, underlying, type, strike, expiry), day selector (only days with ticks), price chart (intraday candles M1–H1 for the selected day, plus a «روزانه» view of the full traded daily history up to that day), tick table for the selected day, daily bars table, last-price-at-time widget                                                    |
+| `/quality`          | data-quality dashboard: Pass/Target/Excellent checks, coverage by underlying and by month, status breakdown, worst-gaps table (links to contracts)                                                                                                                                                                                                                      |
+| `/chain`            | option chain: choose underlying, expiry, day and time; strikes in the middle, Call premium on one side and Put on the other (last traded price as of that time, empty when no trade yet)                                                                                                                                                                                |
+| `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons, a form that queues `DISCOVER_DAY`/`DAILY_HISTORY`/`TICKS` jobs for a date range or the last 5/10/30 traded days (preview first, then confirm), and a month calendar of crawled versus not-crawled trading days (click a day for its counts) |
 
 No login, no admin area, no user settings.
 
@@ -136,6 +149,13 @@ No login, no admin area, no user settings.
 - **Candles**: `lightweight-charts` candlestick + volume histogram; timeframe buttons M1/M5/M15/H1;
   data from `/api/instruments/{id}/candles`. Convert UTC timestamps to Tehran-local display via the
   chart's time formatter; custom price/time formatters for Persian digits.
+- **Daily view**: the same chart has a «روزانه» button that plots the exchange's own daily bars from
+  `/api/instruments/{id}/daily` — every traded day on or before the selected day, no tick
+  rebucketing — and switches the time axis to Jalali dates. Untraded daily rows are skipped because
+  they carry zero prices and would flatten the scale.
+- **Candle read-out**: a line above the chart writes out the candle under the crosshair — time (or
+  Jalali date in the daily view), open, high, low, close and volume — and falls back to the newest
+  candle when the pointer leaves, so the space is never empty.
 - **Tick view**: line/step series of price over the selected day. Show gaps honestly (do not
   connect across hours as if trades happened; a step line "last traded price" is the honest
   default).

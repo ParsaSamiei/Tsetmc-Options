@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DataTable, type Column } from "@/components/DataTable";
+import { CoveragePanel } from "@/components/CoveragePanel";
 import { EnqueueForm } from "@/components/EnqueueForm";
 import { Button, ErrorState } from "@/components/States";
 import { Skeleton } from "@/components/Skeleton";
@@ -68,6 +69,8 @@ function workerStateLabel(state: string | null): string {
       return fa.crawl.waitingMarket;
     case "IDLE_SCHEDULE":
       return fa.crawl.waitingSchedule;
+    case "POST_PROCESSING":
+      return fa.crawl.postProcessing;
     case "IDLE_QUEUE":
       return fa.crawl.idle;
     default:
@@ -250,6 +253,24 @@ export function CrawlPanel() {
         </div>
       ) : null}
 
+      {!workerAlive && status.pending > 0 ? (
+        <div role="status" className="border-warn rounded-panel border p-4">
+          <p className="text-warn text-sm leading-[22px] font-medium">
+            {fa.crawl.workerDead}
+          </p>
+          <p className="text-text mt-1 text-sm leading-[22px]">
+            {formatNumber(status.pending)} {fa.crawl.pendingJobs} ·{" "}
+            {fa.crawl.workerDownHint}
+          </p>
+          <p
+            dir="ltr"
+            className="text-text-muted mt-2 text-start text-xs leading-[18px]"
+          >
+            npm run dev — npm run crawler -- work
+          </p>
+        </div>
+      ) : null}
+
       <section className="border-border bg-surface rounded-panel border p-4">
         <h2 className="text-text text-[20px] leading-[28px] font-medium">
           {fa.crawl.worker}
@@ -257,7 +278,11 @@ export function CrawlPanel() {
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 md:grid-cols-4">
           <Measure
             label={fa.crawl.worker}
-            value={workerStateLabel(control?.workerState ?? null)}
+            value={
+              workerAlive
+                ? workerStateLabel(control?.workerState ?? null)
+                : fa.crawl.workerDead
+            }
           />
           <Measure
             label={fa.crawl.desiredState}
@@ -279,7 +304,9 @@ export function CrawlPanel() {
           />
           <Measure
             label={fa.crawl.currentJob}
-            value={control?.currentJobKey ?? fa.crawl.idle}
+            value={
+              workerAlive ? (control?.currentJobKey ?? fa.crawl.idle) : "—"
+            }
           />
         </dl>
         <p className="text-text-muted mt-4 text-xs leading-[18px]">
@@ -317,7 +344,7 @@ export function CrawlPanel() {
         </div>
         {!canAct ? (
           <p className="text-text-muted mt-3 text-xs leading-[18px]">
-            {fa.crawl.workerDead}
+            {fa.crawl.actionsNeedWorker}
           </p>
         ) : null}
         {actionError ? (
@@ -355,6 +382,8 @@ export function CrawlPanel() {
       </section>
 
       <EnqueueForm onEnqueued={load} />
+
+      <CoveragePanel />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <section>
@@ -438,10 +467,7 @@ export function CrawlPanel() {
             )}
           </ul>
           <p className="text-text-muted mt-3 text-xs leading-[18px]">
-            {fa.crawl.marketBlackout}:{" "}
-            <span dir="ltr">
-              {faDigits(status.schedule.marketHoursBlackout)}
-            </span>
+            {fa.crawl.marketBlackout}
           </p>
         </section>
 

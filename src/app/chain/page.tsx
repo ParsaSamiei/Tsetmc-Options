@@ -1,6 +1,7 @@
 import { PageShell } from "@/components/PageShell";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/States";
+import { TimeField } from "@/components/TimeField";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
 import {
@@ -39,6 +40,14 @@ const LABEL = "text-text-muted block text-xs leading-[18px]";
 
 function jalali(isoDate: string): string {
   return formatJalali(new Date(`${isoDate}T12:00:00Z`));
+}
+
+const CLOCK = /^(\d{2}):(\d{2})$/;
+
+/** The URL is a boundary: a malformed `time` falls back to the default instead of an invalid Date. */
+function isClock(value: string | undefined): value is string {
+  const match = value ? CLOCK.exec(value) : null;
+  return Boolean(match && Number(match[1]) < 24 && Number(match[2]) < 60);
 }
 
 function Leg({ leg }: { leg: ChainRow | null }) {
@@ -83,7 +92,7 @@ export default async function ChainPage({
   const day = days.some((row) => row.date === query.day)
     ? query.day!
     : (days.at(-1)?.date ?? "");
-  const time = query.time ?? "11:30";
+  const time = isClock(query.time) ? query.time : "11:30";
 
   let strikes: ChainLine[] = [];
   let rows: ChainRow[] = [];
@@ -177,12 +186,11 @@ export default async function ChainPage({
           <label className={LABEL} htmlFor="time">
             {fa.chain.time}
           </label>
-          <input
+          <TimeField
             id="time"
             name="time"
-            type="time"
             defaultValue={time}
-            className={FIELD}
+            className="justify-end"
           />
         </div>
         <div className="flex items-end">

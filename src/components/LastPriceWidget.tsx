@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/States";
+import { TimeField } from "@/components/TimeField";
 import { fa } from "@/lib/fa";
 import {
   TEHRAN_OFFSET_MS,
@@ -68,13 +69,7 @@ export function LastPriceWidget({
             {fa.contract.lastPriceAt} ({fa.chain.day}:{" "}
             {formatJalali(new Date(`${day}T12:00:00Z`))})
           </label>
-          <input
-            id="at"
-            type="time"
-            value={time}
-            onChange={(event) => setTime(event.target.value)}
-            className="rounded-control border-border bg-surface text-text min-h-11 border px-2 text-sm leading-[22px] md:min-h-9"
-          />
+          <TimeField id="at" defaultValue={time} onChange={setTime} />
         </div>
         <Button
           type="button"

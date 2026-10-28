@@ -5,9 +5,9 @@ import { QualityBadge } from "@/components/QualityBadge";
 import { EmptyState } from "@/components/States";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
-import { formatJalali, formatNumber } from "@/lib/time";
+import { formatJalali, formatNumber, formatYear } from "@/lib/time";
 import { collectQuality } from "@/lib/queries/quality";
-import { qualityGaps } from "@/lib/queries/instruments";
+import { qualityGaps, type GapListRow } from "@/lib/queries/instruments";
 
 // The image build has no database, so a prerender is impossible; these queries are cheap
 // by design (08 forbids COUNT(*) on Tick), so per-request rendering is the honest trade.
@@ -36,6 +36,19 @@ function percent(value: number | null): string {
   return value === null
     ? "—"
     : `${formatNumber(Math.round(value * 1000) / 10)}٪`;
+}
+
+/** Why a row is not `OK`, in the reader's terms rather than the status enum's. */
+function gapReason(row: GapListRow): string {
+  if (row.status === "MISMATCH") {
+    return row.ticksParsed === 0 && (row.dailyTradeCount ?? 0) > 0
+      ? fa.quality.gapReasons.emptyFile
+      : fa.quality.gapReasons.countDrift;
+  }
+  if (row.status === "MISSING_RAW") return fa.quality.gapReasons.noRaw;
+  if (row.status === "NO_DAILY") return fa.quality.gapReasons.noDaily;
+  if (row.status === "PARSE_ERROR") return fa.quality.gapReasons.parseError;
+  return "—";
 }
 
 function Row({
@@ -202,21 +215,32 @@ export default async function QualityPage({
             <h2 className="text-text mt-8 text-[20px] leading-[28px] font-medium">
               {fa.overview.byYear}
             </h2>
+            <p className="text-text-muted mt-1 text-sm leading-[22px]">
+              {fa.overview.byYearHint}
+            </p>
             <dl className="mt-3">
               {metrics.coverageByJalaliYear.map((year) => (
                 <Row
                   key={year.jalaliYear}
-                  label={formatNumber(year.jalaliYear)}
-                  value={`${formatNumber(year.contractsCovered)} ${fa.units.of} ${formatNumber(year.contracts)}`}
+                  label={formatYear(year.jalaliYear)}
+                  value={`${formatNumber(year.crawledContractDays)} ${fa.units.of} ${formatNumber(year.tradedContractDays)} ${fa.units.contractDays}`}
                 />
               ))}
             </dl>
+            {metrics.coverageByJalaliYear.length === 0 ? (
+              <p className="text-text-muted mt-2 text-sm leading-[22px]">
+                {fa.overview.byYearEmpty}
+              </p>
+            ) : null}
           </section>
 
           <section className="lg:col-span-2">
             <h2 className="text-text text-[20px] leading-[28px] font-medium">
               {fa.quality.gaps}
             </h2>
+            <p className="text-text-muted mt-1 text-sm leading-[22px]">
+              {fa.quality.gapsHint}
+            </p>
             <div className="mt-3">
               {gaps.rows.length === 0 ? (
                 <EmptyState title={fa.quality.gapsEmpty} />
@@ -246,6 +270,12 @@ export default async function QualityPage({
                       key: "status",
                       header: fa.quality.status,
                       cell: (row) => <QualityBadge status={row.status} />,
+                    },
+                    {
+                      key: "reason",
+                      header: fa.quality.reason,
+                      hideBelow: "lg",
+                      cell: (row) => gapReason(row),
                     },
                     {
                       key: "parsed",

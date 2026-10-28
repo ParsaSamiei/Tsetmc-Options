@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/States";
+import { JalaliDateField } from "@/components/JalaliDateField";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
 import { formatJalali, formatNumber } from "@/lib/time";
@@ -121,28 +122,22 @@ async function List({ searchParams }: { searchParams: Search }) {
             </div>
 
             <div>
-              <label className={LABEL} htmlFor="expiryFrom">
-                {fa.instruments.expiryFrom}
-              </label>
-              <input
-                id="expiryFrom"
+              <span className={LABEL}>{fa.instruments.expiryFrom}</span>
+              <JalaliDateField
+                key={`from-${input.expiryFrom ?? ""}`}
                 name="expiryFrom"
-                type="date"
-                className={FIELD}
-                defaultValue={input.expiryFrom ?? ""}
+                label={fa.instruments.expiryFrom}
+                defaultValue={input.expiryFrom}
               />
             </div>
 
             <div>
-              <label className={LABEL} htmlFor="expiryTo">
-                {fa.instruments.expiryTo}
-              </label>
-              <input
-                id="expiryTo"
+              <span className={LABEL}>{fa.instruments.expiryTo}</span>
+              <JalaliDateField
+                key={`to-${input.expiryTo ?? ""}`}
                 name="expiryTo"
-                type="date"
-                className={FIELD}
-                defaultValue={input.expiryTo ?? ""}
+                label={fa.instruments.expiryTo}
+                defaultValue={input.expiryTo}
               />
             </div>
 
@@ -209,12 +204,18 @@ async function List({ searchParams }: { searchParams: Search }) {
                 key: "symbol",
                 header: fa.instruments.symbol,
                 cell: (row) => (
-                  <Link
-                    href={`/instruments/${row.id}`}
-                    className="text-accent hover:text-accent-strong"
-                  >
-                    {row.symbol}
-                  </Link>
+                  <div>
+                    <Link
+                      href={`/instruments/${row.id}`}
+                      className="text-accent hover:text-accent-strong"
+                    >
+                      {row.symbol}
+                    </Link>
+                    {/* Phones scroll the strike column off-screen, so the name carries it too. */}
+                    <span className="text-text-muted block text-xs leading-[18px] tabular-nums sm:hidden">
+                      {fa.instruments.strike}: {formatNumber(row.strike ?? 0)}
+                    </span>
+                  </div>
                 ),
               },
               {
@@ -229,6 +230,7 @@ async function List({ searchParams }: { searchParams: Search }) {
                 key: "strike",
                 header: fa.instruments.strike,
                 numeric: true,
+                hideBelow: "sm",
                 cell: (row) => formatNumber(row.strike ?? 0),
               },
               {

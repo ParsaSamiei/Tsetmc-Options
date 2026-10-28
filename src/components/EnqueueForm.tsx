@@ -2,11 +2,10 @@
 
 import { useState } from "react";
 import { Button } from "@/components/States";
+import { JalaliDateField } from "@/components/JalaliDateField";
 import { fa } from "@/lib/fa";
-import { formatNumber } from "@/lib/time";
+import { formatJalali, formatNumber } from "@/lib/time";
 
-const FIELD =
-  "rounded-control border-border bg-surface text-text min-h-11 w-full border px-2 text-sm leading-[22px] md:min-h-9";
 const LABEL = "text-text-muted block text-xs leading-[18px]";
 
 type Kind = "DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS";
@@ -21,11 +20,22 @@ type Preview = {
   preview: boolean;
   counts: Record<Kind, number>;
   total: number;
-  eta: { hours: number; daysAtHoursPerDay: number; hoursPerDay: number };
+  eta: {
+    jobCount: number;
+    hours: number;
+    daysAtHoursPerDay: number;
+    hoursPerDay: number;
+  };
   pending: number;
+  /** the day range the server actually queued, which a `days` preset resolves for us */
+  range?: { from: string; to: string };
+  /** daily-history jobs that had already finished and were re-queued for a refresh */
+  refreshed?: number;
   details?: string[];
   error?: string;
 };
+
+const PRESETS = [5, 10, 30];
 
 function kindName(kind: Kind): string {
   return fa.crawl.kinds[kind];
@@ -33,10 +43,16 @@ function kindName(kind: Kind): string {
 
 /** The label the queue cost is worth in words: hours, and days once it is more than a day of running. */
 function etaLabel(preview: Preview): string {
-  const { hours, daysAtHoursPerDay, hoursPerDay } = preview.eta;
+  const { hours, daysAtHoursPerDay, hoursPerDay, jobCount } = preview.eta;
   if (preview.total === 0) return "—";
   // `crawlEta` rounds to one decimal, so a short range reports 0 hours rather than minutes.
-  if (hours < 1) return fa.crawl.enqueueUnderHour;
+  if (hours < 1) {
+    const minutes = Math.max(1, Math.round(jobCount / 120));
+    // A handful of jobs is not worth a fake-precise minute count.
+    return jobCount <= 20
+      ? fa.crawl.enqueueUnderHour
+      : `${formatNumber(minutes)} ${fa.units.minutes}`;
+  }
   if (hours < hoursPerDay)
     return `${formatNumber(Math.round(hours))} ${fa.units.hours}`;
   return `${formatNumber(Math.round(daysAtHoursPerDay))} ${fa.units.days} ${fa.units.of} ${formatNumber(hoursPerDay)} ${fa.units.hours}`;
@@ -45,6 +61,9 @@ function etaLabel(preview: Preview): string {
 export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Presets clear the two date fields, which are uncontrolled selects inside `JalaliDateField`.
+  const [reset, setReset] = useState(0);
+  const [days, setDays] = useState<number | null>(null);
   const [selected, setSelected] = useState<Kind[]>([
     "DISCOVER_DAY",
     "DAILY_HISTORY",
@@ -55,9 +74,9 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = from !== "" && selected.length > 0;
+  const ready = (days !== null || from !== "") && selected.length > 0;
 
-  async function send(confirm: boolean) {
+  async function send(confirm: boolean, dayCount = days) {
     setBusy(confirm ? "write" : "preview");
     setError(null);
     setMessage(null);
@@ -67,8 +86,7 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           kinds: selected,
-          from,
-          ...(to ? { to } : {}),
+          ...(dayCount ? { days: dayCount } : { from, ...(to ? { to } : {}) }),
           ...(confirm ? { confirm: true } : {}),
         }),
       });
@@ -112,36 +130,56 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
 
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:max-w-[32rem]">
         <div>
-          <label className={LABEL} htmlFor="enqueue-from">
-            {fa.crawl.fromLabel}
-          </label>
-          <input
-            id="enqueue-from"
-            className={FIELD}
-            type="date"
-            value={from}
-            onChange={(event) => {
-              setFrom(event.target.value);
+          <span className={LABEL}>{fa.crawl.fromLabel}</span>
+          <JalaliDateField
+            key={`from-${reset}`}
+            label={fa.crawl.fromLabel}
+            onChange={(iso) => {
+              setFrom(iso ?? "");
+              setDays(null);
               setPreview(null);
             }}
           />
         </div>
         <div>
-          <label className={LABEL} htmlFor="enqueue-to">
-            {fa.crawl.toLabel}
-          </label>
-          <input
-            id="enqueue-to"
-            className={FIELD}
-            type="date"
-            value={to}
-            onChange={(event) => {
-              setTo(event.target.value);
+          <span className={LABEL}>{fa.crawl.toLabel}</span>
+          <JalaliDateField
+            key={`to-${reset}`}
+            label={fa.crawl.toLabel}
+            onChange={(iso) => {
+              setTo(iso ?? "");
+              setDays(null);
               setPreview(null);
             }}
           />
         </div>
       </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <span className="text-text-muted text-xs leading-[18px]">
+          {fa.crawl.enqueuePreset}
+        </span>
+        {PRESETS.map((count) => (
+          <Button
+            key={count}
+            type="button"
+            variant={days === count ? "primary" : "secondary"}
+            onClick={() => {
+              setDays(count);
+              setFrom("");
+              setTo("");
+              setReset((value) => value + 1);
+              void send(false, count);
+            }}
+            disabled={busy !== null}
+          >
+            {`${formatNumber(count)} ${fa.crawl.enqueueDays}`}
+          </Button>
+        ))}
+      </div>
+      <p className="text-text-muted mt-2 text-xs leading-[18px]">
+        {fa.crawl.enqueuePresetHint}
+      </p>
 
       <fieldset className="mt-4">
         <legend className={LABEL}>{fa.crawl.jobKind}</legend>
@@ -201,6 +239,15 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
               <span>{formatNumber(preview.total)}</span>
             </li>
           </ul>
+          {preview.range ? (
+            <p className="text-text-muted mt-3 text-xs leading-[18px]">
+              {fa.crawl.enqueueRangeLabel}:{" "}
+              <span className="tabular-nums">
+                {formatJalali(new Date(`${preview.range.from}T12:00:00Z`))} تا{" "}
+                {formatJalali(new Date(`${preview.range.to}T12:00:00Z`))}
+              </span>
+            </p>
+          ) : null}
           <p className="text-text-muted mt-3 text-xs leading-[18px]">
             {fa.crawl.enqueueEta}: {etaLabel(preview)}
           </p>
@@ -208,6 +255,13 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
             {/* In a preview nothing was written yet, so this count is the queue as it stands. */}
             {fa.crawl.enqueuePendingNow}: {formatNumber(preview.pending)}
           </p>
+          {selected.includes("TICKS") ? (
+            // The plan is a snapshot of the daily bars that exist now; the crawl re-plans after
+            // the history in the same queue lands, so the total the user sees here is a floor.
+            <p className="text-text-muted mt-1 text-xs leading-[18px]">
+              {fa.crawl.enqueueTicksNote}
+            </p>
+          ) : null}
           <div className="mt-3">
             <Button
               type="button"
@@ -222,10 +276,18 @@ export function EnqueueForm({ onEnqueued }: { onEnqueued?: () => void }) {
       ) : null}
 
       {preview && !preview.preview ? (
-        <p className="text-up mt-3 text-sm leading-[22px]" role="status">
-          {message ?? fa.crawl.enqueueDone} {fa.crawl.enqueuePendingAfter}:{" "}
-          {formatNumber(preview.pending)}
-        </p>
+        <>
+          <p className="text-up mt-3 text-sm leading-[22px]" role="status">
+            {message ?? fa.crawl.enqueueDone} {fa.crawl.enqueuePendingAfter}:{" "}
+            {formatNumber(preview.pending)}
+          </p>
+          {preview.refreshed ? (
+            <p className="text-text-muted mt-1 text-xs leading-[18px]">
+              {fa.crawl.enqueueRefreshed}: {formatNumber(preview.refreshed)} —{" "}
+              {fa.crawl.enqueueRefreshedHint}
+            </p>
+          ) : null}
+        </>
       ) : null}
 
       {error ? (

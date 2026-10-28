@@ -33,3 +33,5 @@ next-env.d.ts
 !/data/raw/.gitkeep
 /data/exports/
 /data/logs/
+
+/graphify-out/cache/

@@ -82,6 +82,94 @@ export function formatNumber(value: number): string {
   return new Intl.NumberFormat("fa-IR").format(value);
 }
 
+const jalaliParts = new Intl.DateTimeFormat("en-US-u-ca-persian", {
+  timeZone: "UTC",
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+});
+
+/** Latin digits on purpose: this feeds arithmetic, not copy (`formatJalali` feeds copy). */
+export function toJalali(date: Date): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const parts = jalaliParts.formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value);
+  return { year: value("year"), month: value("month"), day: value("day") };
+}
+
+export type JalaliMonth = {
+  year: number;
+  month: number;
+  days: number;
+  /** 0 = Saturday, the first column of a Persian calendar */
+  firstWeekday: number;
+  /** Gregorian `YYYY-MM-DD` of every day, day 1 first */
+  dates: string[];
+};
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const monthCache = new Map<string, JalaliMonth>();
+
+/**
+ * A Jalali month as Gregorian dates, found by walking the calendar `Intl` already implements — the
+ * project keeps no date library (docs/08). The scan starts on 1 March of the Gregorian year the
+ * Jalali year begins in, so it is short and cached.
+ */
+export function jalaliMonth(year: number, month: number): JalaliMonth {
+  const key = `${year}-${month}`;
+  const cached = monthCache.get(key);
+  if (cached) return cached;
+
+  let cursor = Date.UTC(year + 621, 2, 1);
+  let current = toJalali(new Date(cursor));
+  for (let step = 0; step < 370; step += 1) {
+    if (current.year === year && current.month === month) break;
+    cursor += DAY_MS;
+    current = toJalali(new Date(cursor));
+  }
+
+  const dates: string[] = [];
+  while (current.year === year && current.month === month) {
+    dates.push(new Date(cursor).toISOString().slice(0, 10));
+    cursor += DAY_MS;
+    current = toJalali(new Date(cursor));
+  }
+
+  const result: JalaliMonth = {
+    year,
+    month,
+    days: dates.length,
+    firstWeekday: (new Date(`${dates[0]}T00:00:00Z`).getUTCDay() + 1) % 7,
+    dates,
+  };
+  monthCache.set(key, result);
+  return result;
+}
+
+const yearFormatter = new Intl.NumberFormat("fa-IR", { useGrouping: false });
+
+/**
+ * The Gregorian `YYYY-MM-DD` of a Jalali date. Reads it from the cached month scan so the picker
+ * and the coverage calendar agree on month lengths and leap years without a second algorithm.
+ */
+export function jalaliToIso(
+  year: number,
+  month: number,
+  day: number,
+): string | null {
+  if (month < 1 || month > 12 || day < 1) return null;
+  return jalaliMonth(year, month).dates[day - 1] ?? null;
+}
+
+/** Years are identifiers, not quantities: ۱۴۰۵, never ۱٬۴۰۵. */
+export function formatYear(year: number): string {
+  return yearFormatter.format(year);
+}
+
 export function formatPrice(rials: number): string {
   return `${formatNumber(rials)} ریال`;
 }

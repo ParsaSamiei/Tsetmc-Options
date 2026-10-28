@@ -13,9 +13,9 @@ export function StatCard({
     <div>
       <dt className="text-text-muted text-sm leading-[22px]">{label}</dt>
       <dd className="text-text mt-1 text-[32px] leading-10 font-medium tabular-nums">
-        {value}
+        {value}{" "}
         {unit ? (
-          <span className="text-text-muted ms-1 text-sm leading-[22px] font-normal">
+          <span className="text-text-muted text-sm leading-[22px] font-normal">
             {unit}
           </span>
         ) : null}

@@ -6,7 +6,7 @@ import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/States";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
-import { formatJalali, formatNumber } from "@/lib/time";
+import { formatJalali, formatNumber, formatYear } from "@/lib/time";
 import { overviewFigures } from "@/lib/queries/overview";
 import { collectQuality } from "@/lib/queries/quality";
 
@@ -41,7 +41,7 @@ export default async function HomePage() {
     <PageShell title={fa.overview.title}>
       <p className="text-text max-w-[40rem]">{fa.overview.intro}</p>
 
-      <dl className="mt-8 grid grid-cols-2 gap-x-6 gap-y-6 md:grid-cols-4">
+      <dl className="mt-8 grid grid-cols-1 gap-x-6 gap-y-6 sm:grid-cols-2 md:grid-cols-4">
         <StatCard
           label={fa.overview.underlyings}
           value={formatNumber(figures.underlyings)}
@@ -134,22 +134,29 @@ async function QualitySections() {
         <h2 className="text-text text-[20px] leading-[28px] font-medium">
           {fa.overview.byYear}
         </h2>
+        <p className="text-text-muted mt-1 text-sm leading-[22px]">
+          {fa.overview.byYearHint}
+        </p>
         <ul className="mt-3 space-y-2">
           {metrics.coverageByJalaliYear.map((year) => (
             <li key={year.jalaliYear}>
               <div className="text-text-muted flex justify-between text-sm leading-[22px]">
-                <span>{formatNumber(year.jalaliYear)}</span>
+                <span>{formatYear(year.jalaliYear)}</span>
                 <span className="tabular-nums">
-                  {formatNumber(year.contractsCovered)} {fa.units.of}{" "}
-                  {formatNumber(year.contracts)}
+                  {formatNumber(year.crawledContractDays)} {fa.units.of}{" "}
+                  {formatNumber(year.tradedContractDays)}{" "}
+                  {fa.units.contractDays}
                 </span>
               </div>
-              <Bar covered={year.contractsCovered} total={year.contracts} />
+              <Bar
+                covered={year.crawledContractDays}
+                total={year.tradedContractDays}
+              />
             </li>
           ))}
           {metrics.coverageByJalaliYear.length === 0 ? (
             <li className="text-text-muted text-sm leading-[22px]">
-              {fa.quality.reportEmpty}
+              {fa.overview.byYearEmpty}
             </li>
           ) : null}
         </ul>

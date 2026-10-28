@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CandlestickSeries,
   ColorType,
@@ -10,6 +10,7 @@ import {
   type DeepPartial,
   type IChartApi,
   type ISeriesApi,
+  type MouseEventParams,
   type Time,
   type TimeScaleOptions,
   type UTCTimestamp,
@@ -17,8 +18,13 @@ import {
 import { ChartSkeleton } from "@/components/Skeleton";
 import { ErrorState, Button } from "@/components/States";
 import { fa } from "@/lib/fa";
-import { TIMEFRAMES, type TimeframeName } from "@/lib/candles";
-import { formatNumber } from "@/lib/time";
+import {
+  dailyCandles,
+  TIMEFRAMES,
+  type DailyBar,
+  type TimeframeName,
+} from "@/lib/candles";
+import { formatJalali, formatNumber } from "@/lib/time";
 
 type Candle = {
   bucketStart: string;
@@ -29,6 +35,14 @@ type Candle = {
   volume: number;
   trades: number;
 };
+
+const DAILY = "D1" as const;
+type ChartTimeframe = TimeframeName | typeof DAILY;
+const CHART_TIMEFRAMES: ChartTimeframe[] = [...TIMEFRAMES, DAILY];
+
+function timeframeLabel(timeframe: ChartTimeframe): string {
+  return timeframe === DAILY ? fa.contract.dailyTimeframe : timeframe;
+}
 
 /**
  * Charts run left to right even inside the RTL page, so the container is `dir="ltr"` (docs/08).
@@ -51,6 +65,53 @@ function tehranClock(epochSeconds: number): string {
   }).format(new Date(epochSeconds * 1000));
 }
 
+/** Daily bars sit at UTC midnight, so a Tehran calendar date is the same day. */
+const shortJalali = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+  timeZone: "Asia/Tehran",
+  month: "short",
+  day: "numeric",
+});
+
+function axisTime(epochSeconds: number, daily: boolean): string {
+  return daily
+    ? shortJalali.format(new Date(epochSeconds * 1000))
+    : tehranClock(epochSeconds);
+}
+
+function crosshairTime(epochSeconds: number, daily: boolean): string {
+  return daily
+    ? formatJalali(new Date(epochSeconds * 1000))
+    : tehranClock(epochSeconds);
+}
+
+/** The candle under the crosshair, written out; without hover it reads the newest candle. */
+function CandleReadout({ candle, daily }: { candle: Candle; daily: boolean }) {
+  const seconds = new Date(candle.bucketStart).getTime() / 1000;
+  const fields: [string, number][] = [
+    [fa.contract.open, candle.open],
+    [fa.contract.high, candle.high],
+    [fa.contract.low, candle.low],
+    [fa.contract.close, candle.close],
+    [fa.contract.volume, candle.volume],
+  ];
+  return (
+    <p
+      dir="rtl"
+      className="text-text-muted flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-2 pb-1.5 text-xs leading-[18px]"
+    >
+      <span className="text-text tabular-nums">
+        {crosshairTime(seconds, daily)}
+      </span>
+      {fields.map(([label, value]) => (
+        <span key={label}>
+          {label}:{" "}
+          <span className="text-text tabular-nums">{formatNumber(value)}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
 export function PriceChart({
   instrumentId,
   day,
@@ -58,7 +119,7 @@ export function PriceChart({
   instrumentId: number;
   day: string;
 }) {
-  const [timeframe, setTimeframe] = useState<TimeframeName>("M1");
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M1");
   const [rows, setRows] = useState<Candle[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -68,25 +129,38 @@ export function PriceChart({
   const chart = useRef<IChartApi | null>(null);
   const candles = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumes = useRef<ISeriesApi<"Histogram"> | null>(null);
+  // Formatters are installed once per chart, so they read the mode from a ref, not the closure.
+  const daily = useRef(false);
+  // The crosshair callback is installed once, so it looks rows up through a ref too.
+  const byTime = useRef(new Map<number, Candle>());
+  const [hovered, setHovered] = useState<Candle | null>(null);
 
-  function attachHost(node: HTMLDivElement | null) {
+  const attachHost = useCallback((node: HTMLDivElement | null) => {
     host.current = node;
     setHostReady(node !== null);
-  }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
+    daily.current = timeframe === DAILY;
     setRows(null);
     setFailed(false);
-    fetch(
-      `/api/instruments/${instrumentId}/candles?tf=${timeframe}&from=${day}&to=${day}`,
-      { cache: "force-cache" },
-    )
+    setHovered(null);
+    const url =
+      timeframe === DAILY
+        ? `/api/instruments/${instrumentId}/daily`
+        : `/api/instruments/${instrumentId}/candles?tf=${timeframe}&from=${day}&to=${day}`;
+    fetch(url, { cache: "force-cache" })
       .then((response) =>
         response.ok ? response.json() : Promise.reject(response),
       )
-      .then((body: { rows: Candle[] }) => {
-        if (!cancelled) setRows(body.rows);
+      .then((body: { rows: Candle[] | DailyBar[] }) => {
+        if (cancelled) return;
+        setRows(
+          timeframe === DAILY
+            ? dailyCandles(body.rows as DailyBar[], day)
+            : (body.rows as Candle[]),
+        );
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -115,19 +189,27 @@ export function PriceChart({
       rightPriceScale: { borderColor: token("--border", "#263648") },
       timeScale: {
         borderColor: token("--border", "#263648"),
-        timeVisible: true,
+        timeVisible: !daily.current,
         secondsVisible: false,
       },
       localization: {
         locale: "fa-IR",
         priceFormatter: (price: BarPrice) => formatNumber(Number(price)),
-        timeFormatter: (time: Time) => tehranClock(Number(time)),
+        timeFormatter: (time: Time) =>
+          crosshairTime(Number(time), daily.current),
       },
     });
     // `tickMarkFormatter` is only on the time-based scale options, not the generic ones typed here.
     instance.timeScale().applyOptions({
-      tickMarkFormatter: (time: Time) => tehranClock(Number(time)),
+      tickMarkFormatter: (time: Time) => axisTime(Number(time), daily.current),
     } as DeepPartial<TimeScaleOptions>);
+    const onCrosshair = (param: MouseEventParams) => {
+      const time = param.time;
+      setHovered(
+        typeof time === "number" ? (byTime.current.get(time) ?? null) : null,
+      );
+    };
+    instance.subscribeCrosshairMove(onCrosshair);
     chart.current = instance;
     candles.current = instance.addSeries(CandlestickSeries, {
       upColor: token("--up", "#5DB46A"),
@@ -149,12 +231,30 @@ export function PriceChart({
       scaleMargins: { top: 0.8, bottom: 0 },
     });
     return () => {
+      instance.unsubscribeCrosshairMove(onCrosshair);
       instance.remove();
       chart.current = null;
       candles.current = null;
       volumes.current = null;
     };
   }, [hostReady]);
+
+  useEffect(() => {
+    const map = new Map<number, Candle>();
+    for (const row of rows ?? []) {
+      map.set(new Date(row.bucketStart).getTime() / 1000, row);
+    }
+    byTime.current = map;
+  }, [rows]);
+
+  useEffect(() => {
+    if (!chart.current) return;
+    const isDaily = timeframe === DAILY;
+    chart.current.timeScale().applyOptions({
+      timeVisible: !isDaily,
+      tickMarkFormatter: (time: Time) => axisTime(Number(time), isDaily),
+    } as DeepPartial<TimeScaleOptions>);
+  }, [timeframe, hostReady]);
 
   useEffect(() => {
     if (!candles.current || !volumes.current || rows === null) return;
@@ -183,7 +283,7 @@ export function PriceChart({
         role="group"
         aria-label={fa.contract.timeframes}
       >
-        {TIMEFRAMES.map((tf) => (
+        {CHART_TIMEFRAMES.map((tf) => (
           <button
             key={tf}
             type="button"
@@ -195,7 +295,7 @@ export function PriceChart({
                 : "border-border text-text hover:bg-surface-raised"
             }`}
           >
-            {tf}
+            {timeframeLabel(tf)}
           </button>
         ))}
       </div>
@@ -216,19 +316,26 @@ export function PriceChart({
         <ChartSkeleton />
       ) : rows.length === 0 ? (
         <p className="border-border bg-surface rounded-panel border px-4 py-8 text-center text-sm leading-[22px] text-[color:var(--text-muted)]">
-          {fa.contract.chartEmpty}
+          {timeframe === DAILY
+            ? fa.contract.chartDailyEmpty
+            : fa.contract.chartEmpty}
         </p>
       ) : (
         <div
           dir="ltr"
           className="border-border bg-surface rounded-panel border p-2"
         >
+          <CandleReadout
+            candle={hovered ?? rows[rows.length - 1]}
+            daily={timeframe === DAILY}
+          />
           <div ref={attachHost} className="h-[280px] w-full md:h-[420px]" />
           <p
             dir="rtl"
             className="text-text-muted px-2 pt-1 text-xs leading-[18px]"
           >
-            {formatNumber(rows.length)} {fa.units.trades}
+            {formatNumber(rows.length)}{" "}
+            {timeframe === DAILY ? fa.units.days : fa.units.candles}
             <span className="ms-3">{fa.contract.priceUnit}</span>
           </p>
         </div>

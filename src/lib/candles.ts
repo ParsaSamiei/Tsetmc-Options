@@ -48,6 +48,56 @@ export type CandleRow = {
   trades: number;
 };
 
+/** One row of the exchange's daily history, as `/api/instruments/[id]/daily` serves it. */
+export type DailyBar = {
+  date: string;
+  priceFirst: number | null;
+  priceLast: number | null;
+  priceClose: number | null;
+  priceHigh: number | null;
+  priceLow: number | null;
+  volume: number | null;
+  tradeCount: number | null;
+};
+
+export type DailyCandle = {
+  bucketStart: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  trades: number;
+};
+
+/**
+ * The chart's day view draws `DailyBar` rows directly: no tick rebucketing, so a day candle is
+ * exactly what the exchange reported, and the whole history fits in one response (one row per
+ * trading day). `DailyBar` has a row for every trading day, and untraded rows carry zero prices
+ * that would flatten the scale, so only days with trades become candles.
+ */
+export function dailyCandles(rows: DailyBar[], through: string): DailyCandle[] {
+  const candles: DailyCandle[] = [];
+  const traded = rows.filter(
+    (row) => row.date.slice(0, 10) <= through && (row.tradeCount ?? 0) > 0,
+  );
+  for (const row of traded) {
+    const close = row.priceClose ?? row.priceLast;
+    if (close === null) continue;
+    const open = row.priceFirst ?? close;
+    candles.push({
+      bucketStart: `${row.date.slice(0, 10)}T00:00:00.000Z`,
+      open,
+      high: row.priceHigh ?? Math.max(open, close),
+      low: row.priceLow ?? Math.min(open, close),
+      close,
+      volume: Number(row.volume ?? 0),
+      trades: row.tradeCount ?? 0,
+    });
+  }
+  return candles;
+}
+
 /** lightweight-charts expects `{ time, open, high, low, close }` with volume kept separate. */
 export function toChartCandles(rows: CandleRow[]): {
   candles: {
