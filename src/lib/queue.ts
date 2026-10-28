@@ -49,6 +49,65 @@ export async function enqueueDailyJobs(
   return result.count;
 }
 
+/**
+ * A daily-history job is per contract and never expires: one response carries the whole series, so
+ * a job that is already DONE would otherwise keep the contract's data frozen at the day it ran.
+ * Asking for the range again therefore re-queues what finished; pending and failed jobs are left
+ * exactly as they are, so a backoff or a block is not papered over.
+ */
+export async function refreshFinishedDailyJobs(
+  prisma: PrismaClient,
+  insCodes: string[],
+): Promise<number> {
+  const unique = [...new Set(insCodes)];
+  if (unique.length === 0) return 0;
+  const result = await prisma.crawlJob.updateMany({
+    where: {
+      kind: "DAILY_HISTORY",
+      insCode: { in: unique },
+      status: { in: ["DONE", "SKIPPED"] },
+    },
+    data: { status: "PENDING", nextRunAt: new Date(), lastError: null },
+  });
+  return result.count;
+}
+
+/**
+ * A tick file the site answered with `{"tradeHistory":[]}` on a day its own daily bar says traded is a
+ * transient upstream answer, not a fact about the day: the same URL served the full history when asked
+ * again. Re-queue those contract-days so the next drain asks once more. `attempts` bounds it — a day
+ * that really is empty stops being retried after `maxAttempts` — and the `MISMATCH` report stays
+ * visible while the question is open.
+ */
+export async function requeueEmptyTickJobs(
+  prisma: PrismaClient,
+  maxAttempts = 3,
+): Promise<number> {
+  const empty = await prisma.qualityReport.findMany({
+    where: { status: "MISMATCH", ticksParsed: 0, dailyTradeCount: { gt: 0 } },
+    select: { date: true, instrument: { select: { insCode: true } } },
+    take: 2000,
+  });
+  if (empty.length === 0) return 0;
+  const keys = empty.map((row) =>
+    ticksJobKey(row.instrument.insCode, formatYyyymmdd(row.date)),
+  );
+  const jobs = await prisma.crawlJob.findMany({
+    where: {
+      key: { in: keys },
+      status: { in: ["DONE", "SKIPPED"] },
+      attempts: { lt: maxAttempts },
+    },
+    select: { id: true },
+  });
+  if (jobs.length === 0) return 0;
+  const result = await prisma.crawlJob.updateMany({
+    where: { id: { in: jobs.map((job) => job.id) } },
+    data: { status: "PENDING", nextRunAt: new Date(), lastError: null },
+  });
+  return result.count;
+}
+
 export async function enqueueTickJobs(
   prisma: PrismaClient,
   jobs: PlannedTickJob[],
@@ -148,8 +207,33 @@ export type EnqueueKind = "DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS";
 export type EnqueueCounts = Record<EnqueueKind, number>;
 
 /**
- * Queue a date range, or price it without writing when `dryRun` is set. The two modes share one code
- * path so the number the page confirms with is the number the range actually costs.
+ * The `n` newest days that actually traded, collapsed into one calendar range. Days with no trades
+ * are skipped, which is what "the last 10 days of data" means for a market closed Thursday and
+ * Friday — a calendar window of 10 days would silently be only 7 of them.
+ */
+export async function recentTradingDays(
+  prisma: PrismaClient,
+  n: number,
+): Promise<{ from: string; to: string } | null> {
+  const days = await prisma.$queryRaw<{ date: Date }[]>`
+    SELECT DISTINCT date FROM "DailyBar"
+    WHERE "tradeCount" > 0
+    ORDER BY date DESC
+    LIMIT ${Math.max(1, Math.floor(n))}
+  `;
+  if (days.length === 0) return null;
+  const yyyymmdd = days.map((row) => formatYyyymmdd(row.date));
+  return { from: yyyymmdd[yyyymmdd.length - 1], to: yyyymmdd[0] };
+}
+
+/**
+ * Queue a date range, or price it without writing when `dryRun` is set.
+ *
+ * The price is the work the queue will take, not the work the range covers. Ticket jobs keep their
+ * key once they exist, so queueing a range that is already crawled adds nothing, and quoting its
+ * bars instead told the page that a fully covered range cost 5,855 jobs and an hour. The two modes
+ * still agree: both count insertions plus the daily refresh, so the number the page confirms with is
+ * the number of jobs that actually appear.
  */
 export async function enqueueRange(
   prisma: PrismaClient,
@@ -158,13 +242,26 @@ export async function enqueueRange(
   counts: EnqueueCounts;
   total: number;
   eta: ReturnType<typeof crawlEta>;
+  /** daily-history jobs re-queued because they had already finished */
+  refreshed: number;
 }> {
   const counts: EnqueueCounts = { DISCOVER_DAY: 0, DAILY_HISTORY: 0, TICKS: 0 };
+  const range = {
+    gte: yyyymmddToUtcDate(opts.from),
+    lte: yyyymmddToUtcDate(opts.to),
+  };
+  let refreshed = 0;
 
   if (opts.kinds.includes("DISCOVER_DAY")) {
     const days = eachYyyymmdd(opts.from, opts.to);
-    counts.DISCOVER_DAY = days.length;
-    if (!opts.dryRun) await enqueueDiscoverDays(prisma, days);
+    if (opts.dryRun) {
+      const existing = await prisma.crawlJob.count({
+        where: { kind: "DISCOVER_DAY", date: range },
+      });
+      counts.DISCOVER_DAY = Math.max(0, days.length - existing);
+    } else {
+      counts.DISCOVER_DAY = await enqueueDiscoverDays(prisma, days);
+    }
   }
 
   if (opts.kinds.includes("DAILY_HISTORY")) {
@@ -175,8 +272,13 @@ export async function enqueueRange(
         select: { insCode: true },
       })
     ).map((row) => row.insCode);
-    counts.DAILY_HISTORY = codes.length;
-    if (!opts.dryRun) await enqueueDailyJobs(prisma, codes);
+    if (opts.dryRun) {
+      counts.DAILY_HISTORY = await countDailyToQueue(prisma, codes);
+    } else {
+      const added = await enqueueDailyJobs(prisma, codes);
+      refreshed = await refreshFinishedDailyJobs(prisma, codes);
+      counts.DAILY_HISTORY = added + refreshed;
+    }
   }
 
   if (opts.kinds.includes("TICKS")) {
@@ -184,12 +286,39 @@ export async function enqueueRange(
       from: opts.from,
       to: opts.to,
     });
-    counts.TICKS = jobs.length;
-    if (!opts.dryRun) await enqueueTickJobs(prisma, jobs);
+    if (opts.dryRun) {
+      const existing = await prisma.crawlJob.count({
+        where: { kind: "TICKS", date: range },
+      });
+      counts.TICKS = Math.max(0, jobs.length - existing);
+    } else {
+      counts.TICKS = await enqueueTickJobs(prisma, jobs);
+    }
   }
 
   const total = counts.DISCOVER_DAY + counts.DAILY_HISTORY + counts.TICKS;
-  return { counts, total, eta: crawlEta(total) };
+  return { counts, total, eta: crawlEta(total), refreshed };
+}
+
+/**
+ * What a daily-history pass would add: every option contract gets a job key, and a finished key is
+ * reset to PENDING, so only the jobs already waiting or backing off stay untouched.
+ */
+export async function countDailyToQueue(
+  prisma: PrismaClient,
+  insCodes: string[],
+): Promise<number> {
+  const unique = [...new Set(insCodes)];
+  if (unique.length === 0) return 0;
+  const untouched = await prisma.crawlJob.findMany({
+    where: {
+      kind: "DAILY_HISTORY",
+      insCode: { in: unique },
+      status: { notIn: ["DONE", "SKIPPED"] },
+    },
+    select: { insCode: true },
+  });
+  return unique.length - untouched.length;
 }
 
 export async function resetStaleRunning(prisma: PrismaClient): Promise<number> {

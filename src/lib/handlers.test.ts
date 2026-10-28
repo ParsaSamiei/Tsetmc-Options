@@ -25,6 +25,7 @@ import {
 import {
   getCandles,
   getChain,
+  getCrawlCoverage,
   getDaily,
   getDays,
   getInstruments,
@@ -652,6 +653,14 @@ describe("quality endpoints", () => {
     expect(body.daysWithTicks).toBe(1);
     expect(body.ticksTotal).toBe(4);
     expect(body.checks.allUnderlyingsRepresented).toBe(true);
+    const year = body.coverageByJalaliYear.find(
+      (row: { jalaliYear: number }) => row.jalaliYear === 1405,
+    );
+    expect(year).toBeTruthy();
+    expect(year.tradedContractDays).toBeGreaterThanOrEqual(1);
+    expect(year.crawledContractDays).toBeLessThanOrEqual(
+      year.tradedContractDays,
+    );
   });
 
   it("returns per-day quality rows with the rejection breakdown decoded", async ({
@@ -789,6 +798,72 @@ describe("crawl endpoints", () => {
     expect(status.rate.etaHours).toBe(0.2);
   });
 
+  it("counts crawled, cleaned and still-queued contract-days per day", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await prisma.rawFile.createMany({
+      data: ["1", "2"].map((insCode) => ({
+        insCode,
+        path: `ticks/${insCode}/20261017.gz`,
+        kind: "TICKS" as const,
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        bytes: 100,
+        sha256: "a".repeat(64),
+        httpStatus: 200,
+      })),
+    });
+
+    const response = await getCrawlCoverage(
+      prisma,
+      request("/crawl/coverage?days=30"),
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = await response.json();
+    expect(body.window).toEqual({ from: DAY, to: DAY, limit: 30 });
+    expect(body.earliestDay).toBe(DAY);
+    expect(body.latestDay).toBe(DAY);
+    // one contract traded that day, two raw files, one report the cleaner wrote, two jobs waiting
+    expect(body.days).toEqual([
+      { day: DAY, expected: 1, raw: 2, cleaned: 1, pending: 2 },
+    ]);
+    expect(body.totals).toMatchObject({
+      tradedDays: 1,
+      crawledDays: 1,
+      rawFiles: 2,
+      contractDaysExpected: 1,
+      contractDaysMissing: 0,
+      pendingJobs: 2,
+    });
+  });
+
+  it("takes a Gregorian range for the coverage calendar", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const response = await getCrawlCoverage(
+      prisma,
+      request("/crawl/coverage?from=2026-10-16&to=2026-10-18"),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.window).toEqual({ from: DAY, to: DAY, limit: null });
+    expect(body.days).toEqual([
+      { day: DAY, expected: 1, raw: 2, cleaned: 1, pending: 2 },
+    ]);
+
+    const reversed = await getCrawlCoverage(
+      prisma,
+      request("/crawl/coverage?from=2026-10-18&to=2026-10-16"),
+    );
+    expect(reversed.status).toBe(400);
+    const half = await getCrawlCoverage(
+      prisma,
+      request("/crawl/coverage?from=2026-10-16"),
+    );
+    expect(half.status).toBe(400);
+  });
+
   it("starts and pauses through the control row only", async ({
     skip,
   }: TestContext) => {
@@ -900,6 +975,71 @@ describe("crawl endpoints", () => {
     // job keys match the CLI, so a re-run is a no-op instead of a duplicate queue
     await postCrawlEnqueue(prisma, postEnqueue({ ...body, confirm: true }));
     expect(await prisma.crawlJob.count()).toBe(5);
+  });
+
+  it("prices a covered range by what it would still add, not by what it covers", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await prisma.crawlJob.deleteMany({});
+    const body = { kinds: ["TICKS", "DAILY_HISTORY"], from: DAY, to: DAY };
+    await postCrawlEnqueue(prisma, postEnqueue({ ...body, confirm: true }));
+    await prisma.crawlJob.updateMany({ data: { status: "DONE" } });
+
+    const priced = await postCrawlEnqueue(prisma, postEnqueue(body));
+    const preview = await priced.json();
+    // a finished tick job keeps its key, so this range has nothing left to add
+    expect(preview.counts.TICKS).toBe(0);
+    // daily history is the exception: a finished job is queued again to pick up newer days
+    expect(preview.counts.DAILY_HISTORY).toBe(3);
+    expect(preview.total).toBe(3);
+  });
+
+  it("queues the N newest traded days when asked for days instead of a range", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await prisma.crawlJob.deleteMany({});
+    const response = await postCrawlEnqueue(
+      prisma,
+      postEnqueue({ kinds: ["TICKS"], days: 1 }),
+    );
+    expect(response.status).toBe(200);
+    const preview = await response.json();
+    // the page shows the resolved days, so they come back as YYYY-MM-DD, not the queue's YYYYMMDD
+    expect(preview.range).toEqual({ from: DAY, to: DAY });
+    expect(preview.counts.TICKS).toBe(1);
+    expect(preview.preview).toBe(true);
+  });
+
+  it("re-queues finished daily-history jobs so a later range can add new days", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await prisma.crawlJob.deleteMany({});
+    const body = {
+      kinds: ["DAILY_HISTORY"],
+      from: DAY,
+      to: DAY,
+      confirm: true,
+    };
+    await postCrawlEnqueue(prisma, postEnqueue(body));
+    expect(
+      await prisma.crawlJob.count({ where: { kind: "DAILY_HISTORY" } }),
+    ).toBe(3);
+
+    // the crawl finished yesterday; asking for the range again must refresh, not no-op
+    await prisma.crawlJob.updateMany({
+      where: { kind: "DAILY_HISTORY" },
+      data: { status: "DONE" },
+    });
+    const again = await postCrawlEnqueue(prisma, postEnqueue(body));
+    expect((await again.json()).refreshed).toBe(3);
+    expect(
+      await prisma.crawlJob.count({
+        where: { kind: "DAILY_HISTORY", status: "PENDING" },
+      }),
+    ).toBe(3);
   });
 
   it("rejects a reversed range, an unknown kind and a foreign origin", async ({

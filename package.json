@@ -6,7 +6,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "tsx scripts/dev.ts",
+    "dev:web": "next dev",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1",
     "lint": "eslint",

@@ -74,6 +74,9 @@ export async function processTicksDay(opts: {
       bytes: stored.bytes,
       sha256: stored.sha256,
       httpStatus: fetched.status,
+      // The file on disk was replaced, so the row describes the bytes of this fetch. Leaving the
+      // old timestamp made a re-crawl of a day invisible to the step that cleans what a run stored.
+      fetchedAt: new Date(),
     },
   });
 
@@ -108,6 +111,11 @@ export async function processTicksDay(opts: {
 /**
  * A stored tick file is usable when it came back 200, still matches its index hash, and parses.
  * That is what lets `crawl` skip work on resume without re-requesting (or trusting) a stale file.
+ *
+ * An empty file is only usable when the daily bar agrees there were no trades: the site has
+ * answered `{"tradeHistory":[]}` for days its own daily list says traded (measured on 2026-10-24),
+ * and asking the same URL again returned the full history. Resuming on that empty answer would
+ * make the mismatch permanent.
  */
 export async function tickFileIsUsable(
   prisma: PrismaClient,
@@ -125,10 +133,16 @@ export async function tickFileIsUsable(
   const body = readGzip(rawRoot, parts.join("/"));
   if (createHash("sha256").update(body).digest("hex") !== row.sha256)
     return false;
+  let trades: number;
   try {
-    parseTradeHistory(body.toString("utf8"));
-    return true;
+    trades = parseTradeHistory(body.toString("utf8")).length;
   } catch {
     return false;
   }
+  if (trades > 0) return true;
+  const daily = await prisma.dailyBar.findFirst({
+    where: { instrument: { insCode }, date },
+    select: { tradeCount: true },
+  });
+  return (daily?.tradeCount ?? 0) === 0;
 }

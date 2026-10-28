@@ -149,9 +149,15 @@ export async function upsertWatchUnderlyings(
   );
 }
 
+/**
+ * Attach contracts to their underlying. The watch row is exact when there is one; otherwise the
+ * underlying named in the option's own name is looked up, which is all a crawl has — discover days
+ * list contracts, not their underlying codes.
+ */
 export async function linkInstruments(
   prisma: PrismaClient,
   watch: OptionWatchRow[],
+  opts: { onlyUnlinked?: boolean } = {},
 ): Promise<{ linked: number; unlinked: number }> {
   const byOption = new Map<string, OptionWatchRow>();
   for (const row of watch) {
@@ -162,7 +168,9 @@ export async function linkInstruments(
   const byIns = new Map(underlyings.map((row) => [row.insCode, row]));
   const bySymbol = new Map(underlyings.map((row) => [row.symbol, row]));
 
-  const instruments = await prisma.instrument.findMany();
+  const instruments = await prisma.instrument.findMany({
+    where: opts.onlyUnlinked ? { underlyingId: null } : {},
+  });
   let linked = 0;
   let unlinked = 0;
   for (const instrument of instruments) {

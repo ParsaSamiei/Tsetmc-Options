@@ -17,7 +17,8 @@ export type RejectReason =
   | "bad_volume"
   | "bad_time"
   | "out_of_session"
-  | "duplicate";
+  | "duplicate"
+  | "canceled";
 
 export type CleanOptions = {
   /**
@@ -46,6 +47,7 @@ export function emptyRejections(): Record<RejectReason, number> {
     bad_time: 0,
     out_of_session: 0,
     duplicate: 0,
+    canceled: 0,
   };
 }
 
@@ -71,7 +73,6 @@ export function cleanTradeHistory(
   const notes: string[] = [];
   const seen = new Set<string>();
 
-  let cancelled = 0;
   let outsideKnownSession = 0;
   let possibleDuplicates = 0;
 
@@ -91,7 +92,13 @@ export function cleanTradeHistory(
   const ticks: CleanTick[] = [];
 
   for (const row of ordered) {
-    if (row.canceled !== 0) cancelled += 1;
+    // TSETMC's daily tradeCount excludes canceled trades: measured on 43 non-empty
+    // MISMATCH days, `rows - canceled == dailyTradeCount` on 42 of them. Keep the tick
+    // series on the same basis or every day with a cancellation reads as a mismatch.
+    if (row.canceled !== 0) {
+      rejected.canceled += 1;
+      continue;
+    }
 
     if (!Number.isInteger(row.pTran) || row.pTran <= 0) {
       rejected.bad_price += 1;
@@ -145,9 +152,9 @@ export function cleanTradeHistory(
     ticks.push({ ts, seq, price: row.pTran, volume: row.qTitTran, tranNo });
   }
 
-  if (cancelled > 0) {
+  if (rejected.canceled > 0) {
     notes.push(
-      `canceled!=0 on ${cancelled} row(s); kept, not stored in Tick (docs/04)`,
+      `${rejected.canceled} canceled trade(s) dropped; the daily tradeCount excludes them`,
     );
   }
   if (outsideKnownSession > 0) {

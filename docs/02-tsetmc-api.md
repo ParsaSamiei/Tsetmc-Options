@@ -120,14 +120,15 @@ Rules:
 - [x] Base host and required headers (`cdn.tsetmc.com`, browser UA + Referer)
 - [x] Tick response complete in one call up to 275 trades; **unresolved** for much larger days
 - [x] Day with no trades: `{"tradeHistory":[]}`; occasional empty HTTP 500
-- [x] `canceled` flag present (no non-zero example); `nTran` is the sequence number
+- [x] `canceled` flag present and non-zero on liquid days; its rows are excluded from the daily
+      trade count (see `api-findings.md`); `nTran` is the sequence number
 - [x] Time resolution is seconds; same-second trades ordered by `nTran`
 - [x] Ticks exist for a 1402 sample day (2023-06-14)
 - [x] Daily-history fields: first, last, close, high, low, volume, trade count, value
 - [x] Daily `zTotTran` matched tick count on 5 sampled days (not yet 98% of the corpus)
 - [x] Expired contracts: walk `GetInstrmentsHistoryInDay` from 1402
 - [x] Underlying: option-watch `uaInsCode` when listed; else parse `lVal30` / `lVal18`
-- [ ] Non-zero `canceled` rows
+- [x] Non-zero `canceled` rows — exist, and the daily `tradeCount` excludes them; the cleaner drops them
 - [ ] Tick truncation on very liquid days
 - [x] Option-watch listed 18; union with 20261017 discover is 26 (course said 25; documented in `api-findings.md`)
 - [ ] Full `yVal` enum (`311` call, `312` put, `300` stock, `305` ETF seen)

@@ -38,8 +38,11 @@ A tick is **rejected and counted** (not silently dropped) if:
   If `tranNo` is absent, do **not** deduplicate by (time, price, volume) because genuine repeated
   trades exist; count them and report "possible duplicates" only.
 
-Anything suspicious but not clearly invalid (e.g. a price jump like 98 → 12 in the course sample)
-is **kept and flagged in the report**, not altered.
+- `canceled ≠ 0`: the trade was canceled and is **dropped** (counted as `rejected.canceled`). The
+  site's daily `zTotTran`/`tradeCount` excludes canceled trades, so a series that keeps them can never
+  match: measured on the 10-day backfill, `rows − canceled == dailyTradeCount` on 42 of 43 non-empty
+  `MISMATCH` days. Anything suspicious but not clearly invalid (e.g. a price jump like 98 → 12 in the
+  course sample) is **kept and flagged in the report**, not altered.
 
 ## Quality report
 
@@ -51,19 +54,22 @@ Per (instrument, day) → `QualityReport` row:
   trades happened but no raw file exists, `NO_DAILY` if raw exists but no daily row, `PARSE_ERROR`
   if parsing/shape failed.
 - Whether the daily `tradeCount` really equals the tick count is **an assumption to verify in Step
-  1/4** (it may count differently, e.g. cancelled trades or aggregation). If it does not, document
-  the relationship you find and base the thresholds on it honestly.
+  1/4** (it may count differently, e.g. cancelled trades or aggregation). **Verified 2026-10-28:** it
+  excludes canceled trades and equals the cleaned tick count exactly once those are dropped; the
+  remaining 1 of 43 non-empty mismatch rows is an upstream inconsistency (daily says 0 trades while
+  the file holds one uncanceled trade on 2026-10-12).
 
 Aggregate metrics (CLI `quality`, and the `/quality` web page):
 
-| Metric             | Definition                                                           |
-| ------------------ | -------------------------------------------------------------------- |
-| Day coverage       | trading days (daily `tradeCount > 0`) that have a raw tick file      |
-| Pass check         | all 25 underlyings represented; 1404 coverage                        |
-| Target check       | 1402–1403 expired contracts covered; ≥98% of trading days have ticks |
-| Excellent check    | ≥98% of days with `matchRatio ≥ 0.98`                                |
-| Gap list           | worst contracts/days, by status, with counts                         |
-| Rejected tick rate | rejected / (parsed + rejected), overall and per reason               |
+| Metric             | Definition                                                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Day coverage       | trading days (daily `tradeCount > 0`) that have a raw tick file                                                            |
+| Year coverage      | per Jalali **trade** year: contract-days with a 200 raw tick file / all contract-days the daily file says traded that year |
+| Pass check         | all 25 underlyings represented; 1404 coverage                                                                              |
+| Target check       | 1402–1403 expired contracts covered; ≥98% of trading days have ticks                                                       |
+| Excellent check    | ≥98% of days with `matchRatio ≥ 0.98`                                                                                      |
+| Gap list           | worst contracts/days, by status, with counts                                                                               |
+| Rejected tick rate | rejected / (parsed + rejected), overall and per reason                                                                     |
 
 **Honest reporting wins points.** Include a plain-language "known gaps" section in the output and in
 the course report: what is missing, why (site returned nothing, errors, mismatch), and how many.
@@ -86,6 +92,10 @@ the cleaner is the normal way to change a validation rule; `--dry-run` reports w
   breakdown the course asks for without re-reading the raw files.
 - A raw body that will not parse keeps its file (raw is sacred) and is reported `PARSE_ERROR`; a day
   with ticks but no `DailyBar` row is `NO_DAILY`, never an assumed match.
+- A day with raw tick files but no `QualityReport` rows is _dirty_: a worker stopped between its last
+  fetch and the drain leaves exactly that. The worker finds those days at startup and in every drain
+  pass (`05`), so the gap closes without re-crawling; `npm run crawler -- clean --from … --to …` is
+  still the manual path.
 - `npm run crawler -- quality` prints the aggregate that the `/quality` page shows and writes
   `quality-summary.md` + `quality-gaps.csv` into `EXPORT_DIR` (`data/exports/`, gitignored).
 

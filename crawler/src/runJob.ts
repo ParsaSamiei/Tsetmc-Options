@@ -82,7 +82,7 @@ export function buildJobRunner(opts: {
       });
       return {
         httpStatus: result.httpStatus,
-        bytes: 0,
+        bytes: result.bytes,
         skipped: result.kind === "SKIPPED_NO_RAW",
       };
     }

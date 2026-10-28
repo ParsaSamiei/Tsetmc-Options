@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { jalaliYearOf } from "@/lib/jalali";
+import { jalaliYearOf, jalaliYmdToIso } from "@/lib/jalali";
 import { decodeQualityNotes, sumRejected } from "@/lib/qualityNotes";
 import { type RejectReason } from "@/lib/clean";
 
@@ -16,9 +16,12 @@ export type GapRow = {
 };
 
 export type YearCoverage = {
+  /** Jalali year in which the trades happened, not the expiry year */
   jalaliYear: number;
-  contracts: number;
-  contractsCovered: number;
+  /** contract-days the daily file says traded that year: the honest denominator */
+  tradedContractDays: number;
+  /** traded contract-days holding a raw tick file the site answered with 200 */
+  crawledContractDays: number;
 };
 
 export type QualityMetrics = {
@@ -94,30 +97,60 @@ async function rejectedByReason(
   return sumRejected(rows.map((row) => decodeQualityNotes(row.notes)));
 }
 
+/**
+ * Coverage by the Jalali year the trades happened in, counted in contract-days.
+ *
+ * The denominator comes from `DailyBar` — the site's own record that the contract traded that day —
+ * so it is frozen for past years instead of being "all contracts we happen to have discovered".
+ * A contract that exists but never traded is not a gap, and a year is not 100% just because one
+ * 10-day window touched every contract. Jalali grouping happens here because Postgres has no
+ * Persian calendar; the query returns one row per trading day.
+ */
 async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
   const rows = await prisma.$queryRaw<
-    { expiry: Date | null; covered: boolean }[]
+    { date: Date; traded: number; crawled: number }[]
   >`
-    SELECT i."expiry", EXISTS (
-      SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id"
-    ) AS covered
-    FROM "Instrument" i
-    WHERE i."expiry" IS NOT NULL
+    SELECT d."date",
+           count(*)::int AS traded,
+           count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM "RawFile" r
+             JOIN "Instrument" i ON i."insCode" = r."insCode"
+             WHERE r."kind" = 'TICKS' AND r."date" = d."date"
+               AND i."id" = d."instrumentId" AND r."httpStatus" = 200
+           ))::int AS crawled
+    FROM "DailyBar" d
+    WHERE d."tradeCount" > 0
+    GROUP BY d."date"
+    ORDER BY d."date"
   `;
   const byYear = new Map<number, YearCoverage>();
   for (const row of rows) {
-    if (!row.expiry) continue;
-    const year = jalaliYearOf(row.expiry);
+    const year = jalaliYearOf(row.date);
     const entry = byYear.get(year) ?? {
       jalaliYear: year,
-      contracts: 0,
-      contractsCovered: 0,
+      tradedContractDays: 0,
+      crawledContractDays: 0,
     };
-    entry.contracts += 1;
-    if (row.covered) entry.contractsCovered += 1;
+    entry.tradedContractDays += Number(row.traded);
+    entry.crawledContractDays += Number(row.crawled);
     byYear.set(year, entry);
   }
   return [...byYear.values()].sort((a, b) => b.jalaliYear - a.jalaliYear);
+}
+
+/** The course target: every contract expiring in 1403 or earlier has at least one tick. */
+async function expiredContractsCovered(prisma: PrismaClient): Promise<boolean> {
+  const first1404 = jalaliYmdToIso(1404, 1, 1);
+  const rows = await prisma.$queryRaw<{ total: bigint; covered: bigint }[]>`
+    SELECT count(*)::bigint AS total,
+           count(*) FILTER (WHERE EXISTS (
+             SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id"
+           ))::bigint AS covered
+    FROM "Instrument" i
+    WHERE i."expiry" IS NOT NULL AND i."expiry" < ${first1404}::date
+  `;
+  const total = Number(rows[0]?.total ?? 0);
+  return total > 0 && Number(rows[0]?.covered ?? 0) === total;
 }
 
 async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
@@ -219,6 +252,7 @@ export async function collectQuality(
   `;
   const byReason = await rejectedByReason(prisma);
   const coverageByJalaliYear = await jalaliCoverage(prisma);
+  const expiredCovered = await expiredContractsCovered(prisma);
   const gaps = await gapRows(prisma, gapLimit);
   const gapTotalRows = await prisma.$queryRaw<{ count: bigint }[]>`
     SELECT count(*)::bigint AS count FROM "QualityReport" WHERE status <> 'OK'
@@ -229,11 +263,6 @@ export async function collectQuality(
   const dayCoverageRatio =
     days.tradingDays === 0 ? null : days.tradingDaysWithRaw / days.tradingDays;
   const excellentRatio = compared === 0 ? null : passed / compared;
-  const expired = coverageByJalaliYear.filter((row) => row.jalaliYear <= 1403);
-  const expiredCovered = expired.reduce(
-    (sum, row) => sum + row.contractsCovered,
-    0,
-  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -259,9 +288,7 @@ export async function collectQuality(
         underlyingTotal > 0 && underlyingsRepresented === underlyingTotal,
       dayCoverageAtLeast98: (dayCoverageRatio ?? 0) >= 0.98,
       excellentAtLeast98: (excellentRatio ?? 0) >= 0.98,
-      expiredContractsCovered:
-        expired.length > 0 &&
-        expiredCovered === expired.reduce((s, r) => s + r.contracts, 0),
+      expiredContractsCovered: expiredCovered,
     },
     gaps,
     gapTotal: Number(gapTotalRows[0]?.count ?? 0),
@@ -324,13 +351,21 @@ export function qualityMarkdown(metrics: QualityMetrics): string {
     `| (no report row) | ${metrics.tradingDays - metrics.reportRows} |`,
   );
   lines.push("");
-  lines.push("## Coverage by expiry (Jalali year)");
+  lines.push("## Crawl coverage by year (trade year)");
   lines.push("");
-  lines.push("| Year | Contracts | With at least one tick |");
-  lines.push("| ---- | --------- | ---------------------- |");
+  lines.push(
+    "| Year | Traded contract-days | With a usable tick file | Coverage |",
+  );
+  lines.push(
+    "| ---- | -------------------- | ----------------------- | -------- |",
+  );
   for (const row of metrics.coverageByJalaliYear) {
+    const ratio =
+      row.tradedContractDays === 0
+        ? null
+        : row.crawledContractDays / row.tradedContractDays;
     lines.push(
-      `| ${row.jalaliYear} | ${row.contracts} | ${row.contractsCovered} |`,
+      `| ${row.jalaliYear} | ${row.tradedContractDays} | ${row.crawledContractDays} | ${pct(ratio)} |`,
     );
   }
   lines.push("");

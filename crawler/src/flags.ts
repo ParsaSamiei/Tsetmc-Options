@@ -13,6 +13,10 @@ export type CliFlags = {
   watch: boolean;
   autostart: boolean;
   resumeAfterBlock: boolean;
+  /** `--last 10` prices or queues the ten newest days that actually traded */
+  last?: number;
+  /** `--no-post` keeps `crawl` on the network step only */
+  noPost: boolean;
   help: boolean;
 };
 
@@ -27,6 +31,7 @@ export function parseFlags(argv: string[]): CliFlags {
     watch: false,
     autostart: false,
     resumeAfterBlock: false,
+    noPost: false,
     help: command === "help" || command === "--help" || command === "-h",
   };
   for (let i = 0; i < rest.length; i += 1) {
@@ -50,6 +55,9 @@ export function parseFlags(argv: string[]): CliFlags {
     } else if (token === "--tf" && next) {
       flags.tf = next;
       i += 1;
+    } else if (token === "--last" && next) {
+      flags.last = Number(next);
+      i += 1;
     } else if (token === "--offline") flags.offline = true;
     else if (token === "--dry-run") flags.dryRun = true;
     else if (token === "--ignore-market-hours") flags.ignoreMarketHours = true;
@@ -57,6 +65,7 @@ export function parseFlags(argv: string[]): CliFlags {
     else if (token === "--watch") flags.watch = true;
     else if (token === "--autostart") flags.autostart = true;
     else if (token === "--resume-after-block") flags.resumeAfterBlock = true;
+    else if (token === "--no-post") flags.noPost = true;
     else if (token === "--help" || token === "-h") flags.help = true;
   }
   return flags;

@@ -157,7 +157,9 @@ Fixtures: `instrument-search-ekhtiar.json`, `instrument-search-shepna.json`.
 - [x] Base host and required headers — `cdn.tsetmc.com`, headers above
 - [x] Tick response complete in one call for 275 trades — no pagination seen; **unresolved above ~275**
 - [x] Day with no trades — `{"tradeHistory":[]}` (200); occasional empty 500
-- [x] Cancelled flag — `canceled`; no non-zero example yet
+- [x] Cancelled flag — `canceled`; exists non-zero on liquid days and is excluded from the daily
+      `tradeCount` (measured 2026-10-28: `rows − canceled == dailyTradeCount` on 42/43 mismatch days), so
+      the cleaner drops those rows
 - [x] Transaction number — `nTran`
 - [x] Time resolution — seconds; same-second trades ordered by `nTran`
 - [x] Ticks exist in **1402** (sample 20230614, 66 trades)
@@ -165,7 +167,8 @@ Fixtures: `instrument-search-ekhtiar.json`, `instrument-search-shepna.json`.
 - [x] Daily trade count vs ticks — exact match on 5 sampled days
 - [x] Enumerate expired contracts — `GetInstrmentsHistoryInDay` over 1402–today, then `GetInstrumentInfo`
 - [x] Map option → underlying — name + `lVal18` (`AHRM-O-…`); active pairs also have `uaInsCode` on option-watch
-- [ ] Whether `canceled != 0` rows exist and should be dropped
+- [x] Whether `canceled != 0` rows exist and should be dropped — they exist (e.g. 102 on one
+      contract-day) and are dropped; the daily count excludes them
 - [ ] Tick truncation on very liquid option days
 - [x] Option-watch 18 vs course 25 — union with 20261017 discover is **26**; see §5
 - [ ] Full `yVal` enum beyond 300/305/311/312

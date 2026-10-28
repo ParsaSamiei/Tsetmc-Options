@@ -39,6 +39,13 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-tsetmc}?schema=public
+      # The crawl panel reads the worker's log and measures free disk on the raw volume; without
+      # these the status call throws ENOENT inside the container and the page shows no data.
+      RAW_DATA_DIR: /data/raw
+      CRAWL_LOG_DIR: /data/logs
+    volumes:
+      - ${RAW_DATA_DIR:-./data/raw}:/data/raw:ro
+      - ${CRAWL_LOG_DIR:-./data/logs}:/data/logs:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -69,8 +76,14 @@ services:
       REQUEST_DELAY_MS: ${REQUEST_DELAY_MS-500}
       MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB-10}
       CRAWL_START_DATE: ${CRAWL_START_DATE-2023-03-21}
+      # The web app measures rate and ETA from `CRAWL_LOG_DIR/crawl.jsonl`, so the worker must write
+      # it where the host can read it. Unmounted, the panel silently reports the last host run.
+      CRAWL_LOG_DIR: /data/logs
+      EXPORT_DIR: /data/exports
     volumes:
       - ${RAW_DATA_DIR:-./data/raw}:/data/raw
+      - ${CRAWL_LOG_DIR:-./data/logs}:/data/logs
+      - ${EXPORT_DIR:-./data/exports}:/data/exports
     depends_on:
       migrate:
         condition: service_completed_successfully

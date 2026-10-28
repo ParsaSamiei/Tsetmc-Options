@@ -8,23 +8,25 @@ import {
 describe("quality notes", () => {
   it("round-trips notes and per-reason rejection counts", () => {
     const encoded = encodeQualityNotes({
-      notes: ["canceled!=0 on 2 row(s)"],
+      notes: ["2 canceled trade(s) dropped"],
       rejected: {
         bad_price: 1,
         bad_volume: 0,
         bad_time: 2,
         out_of_session: 0,
         duplicate: 3,
+        canceled: 2,
       },
     });
     expect(decodeQualityNotes(encoded)).toEqual({
-      notes: ["canceled!=0 on 2 row(s)"],
+      notes: ["2 canceled trade(s) dropped"],
       rejected: {
         bad_price: 1,
         bad_volume: 0,
         bad_time: 2,
         out_of_session: 0,
         duplicate: 3,
+        canceled: 2,
       },
     });
   });
@@ -40,6 +42,7 @@ describe("quality notes", () => {
         bad_time: 0,
         out_of_session: 0,
         duplicate: 0,
+        canceled: 0,
       },
     });
   });

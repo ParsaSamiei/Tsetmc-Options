@@ -22,25 +22,26 @@ course a documented API.
 
 ## Endpoints
 
-| Method + path                          | Query params                                                                                                             | Returns                                                                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/health`                      | none                                                                                                                     | `{ ok, db: true }`                                                                                                                                    |
-| `GET /api/underlyings`                 | none                                                                                                                     | the 25 underlyings with contract counts                                                                                                               |
-| `GET /api/instruments`                 | `underlying`, `type` (CALL/PUT), `expiryFrom`, `expiryTo`, `strikeMin`, `strikeMax`, `q`, `hasTicks`, `page`, `pageSize` | paginated instrument list                                                                                                                             |
-| `GET /api/instruments/{id}`            | none                                                                                                                     | one instrument with first/last trade day, tick-day count                                                                                              |
-| `GET /api/instruments/{id}/daily`      | `from`, `to`                                                                                                             | daily bars                                                                                                                                            |
-| `GET /api/instruments/{id}/days`       | none                                                                                                                     | list of days that have ticks (for the day picker)                                                                                                     |
-| `GET /api/instruments/{id}/ticks`      | `date` (required), `cursor`, `limit`                                                                                     | ticks of that day, ascending, with `nextCursor`                                                                                                       |
-| `GET /api/instruments/{id}/candles`    | `tf` (M1/M5/M15/H1), `from`, `to`                                                                                        | candles                                                                                                                                               |
-| `GET /api/instruments/{id}/last-price` | `at` (ISO timestamp)                                                                                                     | last traded tick at or before `at`                                                                                                                    |
-| `GET /api/chain`                       | `underlying`, `expiry`, `at` (ISO timestamp)                                                                             | option chain: per strike, last Call and Put premium as of `at`                                                                                        |
-| `GET /api/stream`                      | `underlying`, `date` (required), `cursor`, `limit`                                                                       | merged time-ordered ticks across the underlying's contracts, with `nextCursor`                                                                        |
-| `GET /api/quality/summary`             | none                                                                                                                     | coverage and match metrics (Pass/Target/Excellent checks)                                                                                             |
-| `GET /api/quality/instruments/{id}`    | `from`, `to`                                                                                                             | per-day quality rows                                                                                                                                  |
-| `GET /api/quality/gaps`                | `status`, `page`, `pageSize`                                                                                             | worst gaps list                                                                                                                                       |
-| `GET /api/crawl/status`                | none                                                                                                                     | worker state and `workerAlive`, `desiredState`, blocked flag and reason, queue counts by kind/status, rate, ETA, disk free, schedule, recent failures |
-| `POST /api/crawl/control`              | JSON body `{ action }` with `start`, `pause` or `clear-block`                                                            | updated control state                                                                                                                                 |
-| `POST /api/crawl/enqueue`              | JSON body `{ kinds, from, to?, confirm? }`                                                                               | job counts for the range, then the queue after writing                                                                                                |
+| Method + path                          | Query params                                                                                                             | Returns                                                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/health`                      | none                                                                                                                     | `{ ok, db: true }`                                                                                                                                                       |
+| `GET /api/underlyings`                 | none                                                                                                                     | the 25 underlyings with contract counts                                                                                                                                  |
+| `GET /api/instruments`                 | `underlying`, `type` (CALL/PUT), `expiryFrom`, `expiryTo`, `strikeMin`, `strikeMax`, `q`, `hasTicks`, `page`, `pageSize` | paginated instrument list                                                                                                                                                |
+| `GET /api/instruments/{id}`            | none                                                                                                                     | one instrument with first/last trade day, tick-day count                                                                                                                 |
+| `GET /api/instruments/{id}/daily`      | `from`, `to`                                                                                                             | daily bars                                                                                                                                                               |
+| `GET /api/instruments/{id}/days`       | none                                                                                                                     | list of days that have ticks (for the day picker)                                                                                                                        |
+| `GET /api/instruments/{id}/ticks`      | `date` (required), `cursor`, `limit`                                                                                     | ticks of that day, ascending, with `nextCursor`                                                                                                                          |
+| `GET /api/instruments/{id}/candles`    | `tf` (M1/M5/M15/H1), `from`, `to`                                                                                        | candles                                                                                                                                                                  |
+| `GET /api/instruments/{id}/last-price` | `at` (ISO timestamp)                                                                                                     | last traded tick at or before `at`                                                                                                                                       |
+| `GET /api/chain`                       | `underlying`, `expiry`, `at` (ISO timestamp)                                                                             | option chain: per strike, last Call and Put premium as of `at`                                                                                                           |
+| `GET /api/stream`                      | `underlying`, `date` (required), `cursor`, `limit`                                                                       | merged time-ordered ticks across the underlying's contracts, with `nextCursor`                                                                                           |
+| `GET /api/quality/summary`             | none                                                                                                                     | coverage and match metrics (Pass/Target/Excellent checks)                                                                                                                |
+| `GET /api/quality/instruments/{id}`    | `from`, `to`                                                                                                             | per-day quality rows                                                                                                                                                     |
+| `GET /api/quality/gaps`                | `status`, `page`, `pageSize`                                                                                             | worst gaps list                                                                                                                                                          |
+| `GET /api/crawl/status`                | none                                                                                                                     | worker state and `workerAlive`, `desiredState`, blocked flag and reason, queue counts by kind/status, rate, ETA, disk free, schedule, recent failures                    |
+| `GET /api/crawl/coverage`              | `days` (1–180, default 30) or `from`+`to` (Gregorian, at most 400 days)                                                  | per day: traded contract-days, raw tick files, contract-days the cleaner processed, jobs still queued; plus all-time totals, the oldest/newest traded day and the window |
+| `POST /api/crawl/control`              | JSON body `{ action }` with `start`, `pause` or `clear-block`                                                            | updated control state                                                                                                                                                    |
+| `POST /api/crawl/enqueue`              | JSON body `{ kinds, days \| from+to, confirm? }`                                                                         | job counts for the range, then the queue after writing                                                                                                                   |
 
 Notes:
 
@@ -66,20 +67,41 @@ Notes:
 no TSETMC request leaves the process, and the worker still has to be running with
 `desiredState = RUNNING` before any of it is fetched.
 
-- Body: `{ kinds: ("DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS")[], from, to?, confirm? }`.
+- Body: `{ kinds: ("DISCOVER_DAY" | "DAILY_HISTORY" | "TICKS")[], days | from (+ to?), confirm? }`.
   `INSTRUMENT_INFO` is not accepted: processing a discover day already enqueues the identity jobs for
   whatever it found, so asking for them separately would be a second source of truth.
+- `days: N` resolves to the N newest days that actually traded (`DailyBar.tradeCount > 0`), so
+  "the last 10 days" means ten trading days even though the market closes Thursday and Friday. It
+  wins over `from`/`to`, and the response echoes the resolved `range` as `YYYY-MM-DD`.
 - Without `confirm` the range is priced with a dry run and no rows are written
-  (`{ preview: true, counts, total, eta, pending }`). The UI shows that before it lets the user commit.
+  (`{ preview: true, range, counts, total, eta, pending }`). The UI shows that before it lets the user commit.
 - With `confirm: true` the same plan is written. Job keys are the ones `crawler plan` produces
   (`TICKS:<insCode>:<yyyymmdd>`), and `createMany` uses `skipDuplicates`, so queueing a range twice is
   a no-op instead of a doubled queue.
-- `DAILY_HISTORY` is per contract, so a date range selects the _contracts_ to refresh, not days.
+- `DAILY_HISTORY` is per contract, so a date range selects the _contracts_ to refresh, not days, and
+  finished jobs are re-queued (`refreshed` in the response) because one response carries the whole
+  series — otherwise a contract would keep the data of the day it was last crawled.
 - `TICKS` only plans days that already have a daily bar with `tradeCount > 0`, exactly like the planner.
 - A confirm over `MAX_ENQUEUE_JOBS` (300,000) is refused with 400 before anything is written, so a typo
   in a year cannot queue more work than the whole crawl is worth.
 - Same-origin and zod validation as above. This schema answers validation errors **in Persian**, because
   the crawl page prints `details[0]` verbatim and `docs/12` forbids English in the UI.
+
+## Coverage endpoint
+
+`GET /api/crawl/coverage?days=30` answers "what has been crawled and what has not" without a new
+table: `DailyBar` says what should exist, `RawFile` what was fetched, `QualityReport` what the
+cleaner processed and `CrawlJob` what is still queued. One day row therefore reads as
+`{ day, expected, raw, cleaned, pending }`, all in contract-days; the totals add
+`tradedDays`, `crawledDays`, `rawFiles`, `contractDaysExpected`, `contractDaysMissing` and
+`pendingJobs`. `earliestDay`/`latestDay` say which months the daily bars cover at all, so a calendar
+knows where to stop. It is a separate endpoint from `/status` because it scans more tables and does
+not need the 5-second poll.
+
+The crawl page's calendar asks for one Jalali month as a Gregorian range
+(`?from=2026-10-23&to=2026-11-21`), because API and URL values stay Gregorian (`08`); a range must
+name both ends, run `from <= to` and span at most 400 days, and its window then reports `limit:
+null`. Without a range the endpoint keeps the newest-`days` behaviour for scripts.
 
 ## Implementation notes
 

@@ -17,27 +17,94 @@ avoid 09:00–12:30 Tehran, roughly 85% of each day is usable.
 
 Run as `npm run crawler -- <command>`:
 
-| Command    | Does                                                                                                                                                                                                |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discover` | for each day since 1402, fetch the list of traded instruments; keep option candidates                                                                                                               |
-| `info`     | fetch identity/details for each unique option insCode; classify; link to underlying                                                                                                                 |
-| `daily`    | fetch daily history per option; fill `DailyBar`                                                                                                                                                     |
-| `plan`     | enqueue `TICKS` jobs for every (contract, day) where `DailyBar.tradeCount > 0`                                                                                                                      |
-| `crawl`    | process pending jobs (all kinds, or `--kind TICKS`), respecting guards                                                                                                                              |
-| `work`     | long-running worker: polls `CrawlControl`, processes jobs while `RUNNING`, obeys guards and schedule, writes a heartbeat (`--autostart` sets `RUNNING` at launch, for use before the web UI exists) |
-| `clean`    | parse raw files into `Tick` + `QualityReport` (no network; see `06`)                                                                                                                                |
-| `candles`  | rebuild `Candle` from `Tick` for `--tf M1/M5/M15/H1` (default: all four), Tehran-aligned buckets                                                                                                    |
-| `quality`  | print/export coverage report                                                                                                                                                                        |
-| `status`   | queue counts, rate, ETA, disk usage                                                                                                                                                                 |
+| Command    | Does                                                                                                                                                                                                                                                                                    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discover` | for each day since 1402, fetch the list of traded instruments; keep option candidates                                                                                                                                                                                                   |
+| `info`     | fetch identity/details for each unique option insCode; classify; link to underlying                                                                                                                                                                                                     |
+| `daily`    | fetch daily history per option; fill `DailyBar`                                                                                                                                                                                                                                         |
+| `plan`     | enqueue `TICKS` jobs for every (contract, day) where `DailyBar.tradeCount > 0` (`--last 10` = the ten newest traded days)                                                                                                                                                               |
+| `crawl`    | with `--last N`/`--from`: queue that range like the page's preset, then process pending jobs (all kinds, or `--kind TICKS`) under the guards; then clean, rebuild candles and re-plan ticks for the days it fetched (`--no-post` skips the finish)                                      |
+| `work`     | long-running worker: polls `CrawlControl`, processes jobs while `RUNNING`, obeys guards and schedule, writes a heartbeat (`--autostart` sets `RUNNING` at launch, for use before the web UI exists). `npm run dev` runs one next to the web app; `npm run dev:web` starts the app alone |
+| `clean`    | parse raw files into `Tick` + `QualityReport` (no network; see `06`)                                                                                                                                                                                                                    |
+| `candles`  | rebuild `Candle` from `Tick` for `--tf M1/M5/M15/H1` (default: all four), Tehran-aligned buckets                                                                                                                                                                                        |
+| `quality`  | print/export coverage report                                                                                                                                                                                                                                                            |
+| `status`   | queue counts, rate, ETA, disk usage                                                                                                                                                                                                                                                     |
 
 Common flags: `--from 2025-03-21 --to ...` (Gregorian), `--underlying <symbol>`, `--limit N`
-(for small slices and tests), `--dry-run`, `--ignore-market-hours` (only for tiny tests).
+(for small slices and tests), `--dry-run`, `--ignore-market-hours` (only for tiny tests),
+`--last N` (the N newest days that traded, for `plan` and `crawl`), `--no-post` (network only: no
+clean, candles or re-plan).
+
+## One command: crawl, then clean, then candles
+
+A crawl that stops after the download is half a pipeline: the site reads `Tick` and `Candle`, not
+the gzip files. So both entry points finish the job themselves:
+
+- `crawl` runs `clean` and `candles` for the range it fetched once the queue is empty
+  (`postProcess` in its JSON output; `--no-post` turns it off).
+- `work` runs the same step whenever the queue drains after at least one successful job
+  (`onQueueDrained`), with a moving window, so a long-lived worker keeps the database current.
+- `work` also repairs **stranded days** once at startup (`postProcessOnStart`): a run stopped between
+  its last fetch and the drain leaves raw tick files with no `Tick`/`QualityReport` rows, and the
+  drain pass would never look at them again because it is scoped to the files that pass fetched.
+  Every drain pass includes those days too, so a failed finish is retried without a restart.
+
+The finishing step also **re-plans the ticks for the range** (`replan` in that JSON entry),
+**queues history for option contracts that have none** (`history`), **links the contracts it
+listed to their underlying** (`link`) and **asks again for a tick day the site answered empty**
+(`retry`). The last one exists because an empty `{"tradeHistory":[]}` on a day the site's own daily
+bar says traded is a transient answer, not a fact: the same URL served the full history minutes
+later. A contract-day is retried only while its `TICKS` job has fewer than three attempts, so a day
+that really is empty stops being asked and stays visible as `MISMATCH`. Ticks can only be planned for days that already have a daily
+bar, so a range queued from the UI before the `DAILY_HISTORY` jobs ran was priced against stale data
+and left the contracts that refreshed late without ticks. The range it re-plans is the one the run
+was asked for — the days of the tick and discover jobs it finished — pushed up to the newest day the
+refreshed history proves, because a range queued this morning names the days that had traded then and
+today's session only becomes visible once the history lands. A discover day only enqueues identity
+jobs, so a contract listed today would otherwise have no bars and stay invisible to the tick plan and
+the coverage table. `crawl` therefore finishes, re-plans and drains again (at most four passes) until
+nothing is added, and `work` lets the refilled queue run on its next loop. `--no-post` turns this off
+too: it keeps the run strictly to the jobs that were already queued.
+
+With a range, `crawl` queues it first, so one command covers the whole ask:
+
+```bash
+npm run crawler -- crawl --last 10          # queue the ten newest traded days, then drain them
+npm run crawler -- crawl --from 2026-10-14 --to 2026-10-27
+```
+
+That is the same set of jobs the page's «۱۰ روز» preset writes (discover, daily history, ticks). A
+repeated run adds no tick or discover job that is already queued or done; it does re-queue the daily
+histories, because that refresh is how a contract's newest trading days appear.
+
+Both steps are offline and idempotent (a day is deleted and re-written inside one transaction,
+`06`), so a stopped or failed post-process is safe to rerun with `npm run crawler -- clean` and
+`npm run crawler -- candles`. The web page never runs them: it may not import `crawler/`, so it
+only shows what exists (`/api/crawl/coverage`).
+
+Daily history is the exception that needs no cleaning: `GetClosingPriceDailyList` is parsed straight
+into `DailyBar`. Its jobs are per contract and never expire, so **queuing a range again re-queues the
+finished ones** (`refreshed` in the enqueue response) — otherwise a contract crawled in September
+would keep its September data forever. A daily job that runs online always asks the site for that
+reason; the stored raw is only reused with `--offline` (or when the fixture supplies it). Reusing it
+online made a "refresh" finish in 20 ms per contract and leave the newest days out while the job
+still reported `DONE`.
 
 Crawl order of work: **1404 option contracts first** (Pass level), then 1403, then 1402 (all needed
 for the Excellent goal; pass the disk gate in `03-architecture.md` before starting 1403).
 **Only option contracts get tick jobs**; underlyings are registry rows only (owner decision).
 Course slides said 25; the 18 Oct 2026 snapshot unions to **26** unique cash underlyings
 (see `docs/api-findings.md`). Keep all of them.
+
+The live registry on 2026-10-28 holds **47** underlyings for 1,365 contracts, because exchange-traded
+funds are optionable too (اهرم alone has 98 contracts) and they were outside that first snapshot.
+
+Until then, linking only happened in `info --watch`: a discover day lists contracts without their
+underlying code, a crawl ran `info` per contract but never the linking pass, and the registry ended
+up with 471 current contracts that no page grouping by underlying could show. The finishing step of
+`crawl` and `work` now resolves the unlinked ones from the underlying named in the contract itself
+(`link` in its JSON output). The 11 that remain are expired 1402 series whose underlying is not in
+the registry at all; they stay unlinked rather than being guessed.
 
 Registry commands that exist now:
 
@@ -112,9 +179,17 @@ RETURNING *;
   run exactly one job.
 - **Pause** means: finish the current request and its raw-file write, then stop claiming. Nothing is
   abandoned half-written (atomic writes, see below).
+- **Stop the process** (`npm run dev`'s Ctrl-C, `SIGTERM` from Docker) means the same thing: the job
+  in flight finishes, nothing more is claimed, and `runWorker` returns `stopped: "SIGNAL"`. A second
+  signal exits immediately.
+- **Post-processing** — the clean/candles/re-plan pass after a drain — can run for tens of minutes
+  with no job to claim. It keeps writing a `POST_PROCESSING` heartbeat, because the UI treats a
+  heartbeat older than 30 s as a dead worker; without it a busy worker is reported as not running.
 - **Start** from the UI only flips `desiredState` to `RUNNING`. The worker process itself must be
-  running (`caffeinate -i npm run crawler -- work`, or the Docker `crawler` service). If it is not,
-  the UI says so.
+  running (`npm run dev` starts one next to the web app, or `caffeinate -i npm run crawler -- work`,
+  or the Docker `crawler` service). If it is not, the UI says so and shows the command; the queue
+  keeps its rows and resumes as soon as a worker runs again. Run exactly one worker: each one is a
+  separate rate-limited client, so two workers double the request rate.
 - **Queue** from the UI: `/crawl` has a form over `POST /api/crawl/enqueue` that fills `CrawlJob` for a
   date range, after a dry-run preview of the counts and the ETA. It calls the same `enqueueRange` the
   `plan` command calls, so the page and the CLI cannot disagree, and it fetches nothing by itself.
@@ -125,6 +200,9 @@ RETURNING *;
   on top of it, and the status shows which guard is holding the worker. Two things to remember when the
   worker runs in Docker: the container's local time is UTC, and it only sees what `docker-compose.yml`
   forwards, so an unset `CRAWL_SCHEDULE` silently falls back to the default in `src/lib/env.ts`.
+  `RAW_DATA_DIR`, `CRAWL_LOG_DIR` and `EXPORT_DIR` are forwarded **and mounted**, because the web app
+  reads `crawl.jsonl` from the host to compute the rate and the ETA — an unmounted log dir makes the
+  page report the last host run instead of the running worker.
 - **Clear block**: after the circuit breaker trips, the UI offers "clear block" behind a confirmation
   that says to inform the mentor first. The worker never clears it by itself.
 - All of this is plain polling of one table row: no websockets, no signals, no process spawning from

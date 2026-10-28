@@ -76,6 +76,28 @@ export const gapsQuery = z.object({
   pageSize: PAGE_SIZE,
 });
 
+/**
+ * The coverage calendar asks for one Jalali month expressed as a Gregorian range; without a range
+ * it falls back to the newest `days` traded days.
+ */
+export const coverageQuery = z
+  .object({
+    days: z.coerce.number().int().min(1).max(180).default(30),
+    from: DATE.optional(),
+    to: DATE.optional(),
+  })
+  .refine((value) => (value.from === undefined) === (value.to === undefined), {
+    message: "from and to are given together",
+  })
+  .refine(
+    (value) =>
+      !value.from ||
+      !value.to ||
+      (Date.parse(value.from) <= Date.parse(value.to) &&
+        Date.parse(value.to) - Date.parse(value.from) <= 400 * 86400000),
+    { message: "a coverage range runs from <= to and at most 400 days" },
+  );
+
 export const controlBody = z.object({
   action: z.enum(["start", "pause", "clear-block"]),
   confirm: z.boolean().optional(),
@@ -105,15 +127,30 @@ export const enqueueBody = z
       .array()
       .min(1, "حداقل یک نوع کار را انتخاب کنید")
       .max(3, "بیش از سه نوع کار وجود ندارد"),
-    from: DATE_FA,
+    from: DATE_FA.optional(),
     to: DATE_FA.optional(),
+    /** the newest N days that actually traded; cheaper to ask for than a date range */
+    days: z.coerce
+      .number()
+      .int()
+      .min(1, "تعداد روز باید حداقل ۱ باشد")
+      .max(60, "بیش از ۶۰ روز معاملاتی یک‌باره نمی‌شود خواست")
+      .optional(),
     confirm: z.boolean().optional(),
   })
   .refine((body) => new Set(body.kinds).size === body.kinds.length, {
     message: "هر نوع کار را یک بار انتخاب کنید",
     path: ["kinds"],
   })
-  .refine((body) => !body.to || body.to >= body.from, {
+  .refine((body) => Boolean(body.from) || body.days !== undefined, {
+    message: "از تاریخ، یا تعداد روز معاملاتی لازم است",
+    path: ["from"],
+  })
+  .refine((body) => Boolean(body.from) || !body.to, {
+    message: "تا تاریخ بدون از تاریخ معنا ندارد",
+    path: ["to"],
+  })
+  .refine((body) => !body.to || !body.from || body.to >= body.from, {
     message: "تا تاریخ نباید پیش از از تاریخ باشد",
     path: ["to"],
   });

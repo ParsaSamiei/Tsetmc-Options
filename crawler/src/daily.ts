@@ -104,14 +104,25 @@ export async function processDaily(opts: {
 }): Promise<{
   kind: string;
   httpStatus: number;
+  bytes: number;
   bars: number;
   withTrades: number;
 }> {
-  let body = loadDailyBody(opts.rawRoot, opts.insCode);
+  // Online, a daily job always asks the site: the reason to re-queue one is to pick up the days
+  // that traded since the last fetch, and reusing the stored raw would answer with the series as it
+  // stood back then — the contract would look refreshed while its newest days were missing.
+  // `--offline` is the mode that reads what was stored.
+  let body = opts.offline ? loadDailyBody(opts.rawRoot, opts.insCode) : null;
   let httpStatus = body ? 200 : 0;
   if (!body) {
     if (opts.offline) {
-      return { kind: "SKIPPED_NO_RAW", httpStatus: 0, bars: 0, withTrades: 0 };
+      return {
+        kind: "SKIPPED_NO_RAW",
+        httpStatus: 0,
+        bytes: 0,
+        bars: 0,
+        withTrades: 0,
+      };
     }
     if (!opts.fetch) throw new Error("fetch missing");
     const fetched = await opts.fetch(
@@ -135,6 +146,7 @@ export async function processDaily(opts: {
     return {
       kind: "DRY",
       httpStatus,
+      bytes: 0,
       bars: bars.length,
       withTrades: tickJobsFromBars(bars).length,
     };
@@ -166,8 +178,10 @@ export async function processDaily(opts: {
       bytes: stored.bytes,
       sha256: stored.sha256,
       httpStatus,
+      // The series now ends later than the stored one did, so the row dates the bytes on disk.
+      fetchedAt: new Date(),
     },
   });
   const written = await upsertDailyBars(opts.prisma, opts.insCode, bars);
-  return { kind: "DONE", httpStatus, ...written };
+  return { kind: "DONE", httpStatus, bytes: stored.bytes, ...written };
 }

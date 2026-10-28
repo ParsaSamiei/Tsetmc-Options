@@ -14,6 +14,7 @@ import {
   candlesQuery,
   chainQuery,
   controlBody,
+  coverageQuery,
   dailyQuery,
   enqueueBody,
   gapsQuery,
@@ -52,7 +53,14 @@ import { listCandles } from "@/lib/queries/candles";
 import { collectQuality } from "@/lib/queries/quality";
 import { applyControlAction, crawlStatus } from "@/lib/queries/crawlStatus";
 import { ALL_JOB_KINDS } from "@/lib/control";
-import { enqueueRange, pendingJobCount } from "@/lib/queue";
+import {
+  enqueueRange,
+  pendingJobCount,
+  recentTradingDays,
+  type EnqueueKind,
+} from "@/lib/queue";
+import { crawlCoverage } from "@/lib/queries/coverage";
+import { yyyymmddToIso } from "@/lib/dates";
 import { isTehranMarketHours } from "@/lib/guards";
 import { formatTehranTime } from "@/lib/time";
 
@@ -481,6 +489,27 @@ export async function getCrawlStatus(
   }
 }
 
+/** Crawled versus not-crawled per day. Heavier than the status poll, so it is its own endpoint. */
+export async function getCrawlCoverage(
+  prisma: PrismaClient,
+  request: Request,
+): Promise<Response> {
+  try {
+    const parsed = parseQuery(coverageQuery, new URL(request.url).searchParams);
+    if (!parsed.ok) return badRequest(parsed.issues);
+    return jsonResponse(
+      await crawlCoverage(prisma, {
+        limit: parsed.data.days,
+        from: parsed.data.from,
+        to: parsed.data.to,
+      }),
+      { cache: NO_STORE },
+    );
+  } catch (cause) {
+    return serverError("/api/crawl/coverage", cause);
+  }
+}
+
 export async function postCrawlControl(
   prisma: PrismaClient,
   request: Request,
@@ -528,6 +557,11 @@ export async function postCrawlControl(
 /** A typo in a year should not quietly queue more work than the whole crawl is worth. */
 const MAX_ENQUEUE_JOBS = 300_000;
 
+/** The queue speaks `YYYYMMDD`, the page speaks `YYYY-MM-DD`. */
+function isoDay(value: string): string {
+  return /^\d{8}$/.test(value) ? yyyymmddToIso(value) : value;
+}
+
 /**
  * Queue jobs for a date range, or price one. Without `confirm` nothing is written and the response is
  * the count the page must show before it offers the write, so the number clicked is the number queued.
@@ -553,15 +587,32 @@ export async function postCrawlEnqueue(
       // messages already name the field in words.
       return badRequest(parsed.error.issues.map((issue) => issue.message));
     }
-    const { kinds, from, confirm } = parsed.data;
-    const to = parsed.data.to ?? from;
-    const range = { kinds, from, to };
+    const { kinds, from, to, days, confirm } = parsed.data;
+    let range: { kinds: EnqueueKind[]; from: string; to: string };
+
+    if (days) {
+      // The cheap ask — "the last ten trading days" — wins over the inputs, so a stale date field
+      // cannot silently decide what a preset button queued.
+      const recent = await recentTradingDays(prisma, days);
+      if (!recent) {
+        return badRequest(["هنوز هیچ روز معامله‌شده‌ای در پایگاه داده نیست"]);
+      }
+      range = { kinds, ...recent };
+    } else if (from) {
+      range = { kinds, from, to: to ?? from };
+    } else {
+      return badRequest(["از تاریخ، یا تعداد روز معاملاتی لازم است"]);
+    }
+
+    const shownRange = { from: isoDay(range.from), to: isoDay(range.to) };
 
     if (confirm !== true) {
       const preview = await enqueueRange(prisma, { ...range, dryRun: true });
       return jsonResponse(
         {
           preview: true,
+          // echoed so the page can show which days a `days` preset actually meant
+          range: shownRange,
           ...preview,
           pending: await pendingJobCount(prisma, ALL_JOB_KINDS),
         },
@@ -579,6 +630,7 @@ export async function postCrawlEnqueue(
     return jsonResponse(
       {
         preview: false,
+        range: shownRange,
         ...written,
         pending: await pendingJobCount(prisma, ALL_JOB_KINDS),
         note: "queue rows only; nothing is fetched until a worker runs and the control row says RUNNING",

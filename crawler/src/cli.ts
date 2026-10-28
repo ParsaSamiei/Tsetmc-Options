@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { JobKind } from "@prisma/client";
+import type { JobKind, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { env } from "@/lib/env";
-import { eachYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
+import { eachYyyymmdd, formatYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
 import { parseFlags } from "./flags";
 import {
   assertDisk,
@@ -20,18 +20,26 @@ import {
   discoverJobKey,
   enqueueDailyJobs,
   enqueueDiscoverDays,
+  enqueueRange,
   failJob,
   jobCounts,
   pendingJobCount,
   planTickJobs,
   recentFailures,
+  recentTradingDays,
+  requeueEmptyTickJobs,
   resetStaleRunning,
 } from "@/lib/queue";
 import { processDiscoverDay } from "./discover";
 import { ingestWatch, processInfo } from "./info";
-import { registryCounts } from "./registry";
+import { linkInstruments, registryCounts } from "./registry";
 import { fixtureRegistryReport } from "./fixtureReport";
 import { processDaily } from "./daily";
+import {
+  findUncleanedTickDays,
+  postProcessDays,
+  type PostProcessResult,
+} from "./pipeline";
 import {
   ALL_JOB_KINDS,
   clearBlocked,
@@ -65,6 +73,7 @@ const HELP = `tsetmc-options crawler
   npm run crawler -- info --offline --watch
   npm run crawler -- daily --offline --insCode 637801642303120
   npm run crawler -- plan --dry-run
+  npm run crawler -- crawl --last 10              one command: queue, drain, clean, candles
   npm run crawler -- crawl --kind TICKS --limit 200 --ignore-market-hours
   npm run crawler -- work --autostart
   npm run crawler -- clean --limit 50
@@ -72,8 +81,8 @@ const HELP = `tsetmc-options crawler
   npm run crawler -- candles --tf M5
   npm run crawler -- status
 
-Flags: --from --to --limit --insCode --kind --offline --dry-run --ignore-market-hours
-       --all-days --watch --autostart --resume-after-block
+Flags: --from --to --last --limit --insCode --kind --offline --dry-run --ignore-market-hours
+       --all-days --watch --autostart --resume-after-block --no-post
 `;
 
 function printJson(value: unknown): void {
@@ -376,14 +385,26 @@ async function cmdDaily(): Promise<void> {
 
 async function cmdPlan(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
+  const range = await planRange(prisma, flags);
   const result = await planTickJobs(prisma, {
-    from: flags.from,
-    to: flags.to,
+    from: range?.from,
+    to: range?.to,
     insCode: flags.insCode,
     limit: flags.limit,
     dryRun: flags.dryRun,
   });
-  printJson({ command: "plan", ...result });
+  printJson({ command: "plan", range, ...result });
+}
+
+/** `--last 10` wins over `--from/--to`, because the trading days are already in the database. */
+async function planRange(
+  client: PrismaClient,
+  flags: { from?: string; to?: string; last?: number },
+): Promise<{ from?: string; to?: string }> {
+  if (!flags.last) return { from: flags.from, to: flags.to };
+  const range = await recentTradingDays(client, flags.last);
+  if (!range) throw new Error("the database has no traded days to plan from");
+  return range;
 }
 
 function selectedKinds(kindFlag?: string): JobKind[] {
@@ -433,28 +454,74 @@ function makeLoopContext(flags: {
 async function cmdCrawl(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const config = env();
+  const startedAt = new Date();
   assertDisk(config.RAW_DATA_DIR, config.MIN_FREE_DISK_GB);
   await resetStaleRunning(prisma);
   await ensureControl(prisma, ALL_JOB_KINDS);
   if (flags.resumeAfterBlock) await clearBlocked(prisma);
 
   const { ctx, kinds } = makeLoopContext(flags);
+  // `crawl --last 10` is the whole ask in one command: queue the range the same way the page's
+  // preset does (discover, daily history, ticks), then drain it below. Without a range it only
+  // drains what is already queued, which is what a long-lived worker does.
+  const range = await planRange(prisma, flags);
+  const queued = range.from
+    ? await enqueueRange(prisma, {
+        kinds: ["DISCOVER_DAY", "DAILY_HISTORY", "TICKS"],
+        from: range.from,
+        to: range.to ?? range.from,
+        dryRun: flags.dryRun,
+      })
+    : null;
   if (flags.dryRun) {
     printJson({
       command: "crawl",
       dryRun: true,
       kinds,
+      queued,
       pending: await pendingJobCount(prisma, kinds),
     });
     return;
   }
 
-  const result = await runPendingJobs(ctx, {
-    claim: () => claimNextJob(prisma, kinds) as Promise<ClaimedJob | null>,
-    limit: flags.limit ?? Number.POSITIVE_INFINITY,
-    ignoreMarketHours: flags.ignoreMarketHours,
-    schedule: parseSchedule(config.CRAWL_SCHEDULE),
-  });
+  const schedule = parseSchedule(config.CRAWL_SCHEDULE);
+  let remaining = flags.limit ?? Number.POSITIVE_INFINITY;
+  let since = startedAt;
+  const result = { processed: 0, failed: 0, blocked: false };
+  const postProcess: FinishedDays[] = [];
+  let replanned: { from: string; to: string } | null = null;
+
+  // Draining the queue uncovers work the queue could not have named when it was filled: the daily
+  // history that proves a contract traded may still have been queued, a discover day may have listed
+  // new contracts, and today's session only becomes visible once the history lands. Finishing the
+  // fetched days, re-planning and draining again makes `crawl --last 10` complete a range in one
+  // command instead of leaving the contracts that refreshed late without ticks.
+  for (let pass = 0; pass < 4; pass += 1) {
+    const ran = await runPendingJobs(ctx, {
+      claim: () => claimNextJob(prisma, kinds) as Promise<ClaimedJob | null>,
+      limit: remaining,
+      ignoreMarketHours: flags.ignoreMarketHours,
+      schedule,
+    });
+    remaining -= ran.processed;
+    result.processed += ran.processed;
+    result.failed += ran.failed;
+    result.blocked = ran.blocked;
+    if (ran.blocked || flags.noPost) break;
+
+    const finished = await finishFetchedDays(since, replanned);
+    if (!finished) break;
+    since = new Date();
+    postProcess.push(finished);
+    if (finished.replan) {
+      replanned = { from: finished.replan.from, to: finished.replan.to };
+    }
+    const added =
+      (finished.replan?.enqueued ?? 0) +
+      finished.history.enqueued +
+      finished.retry.enqueued;
+    if (added === 0 || remaining <= 0) break;
+  }
 
   if (result.blocked) {
     throw new Error(
@@ -466,32 +533,264 @@ async function cmdCrawl(): Promise<void> {
   printJson({
     command: "crawl",
     kinds,
+    queued,
     ...result,
+    postProcess,
     measurements: snapshot(ctx.metrics, await pendingJobCount(prisma, kinds)),
     registry: await registryCounts(prisma),
   });
 }
 
+type FinishedDays = {
+  /** the offline half: raw -> Tick -> Candle, for the tick days this run stored */
+  postProcess: PostProcessResult[] | null;
+  /** the range the tick plan was refreshed over, and the work that added */
+  replan: {
+    from: string;
+    to: string;
+    planned: number;
+    enqueued: number;
+  } | null;
+  /** histories queued for option contracts the registry has but no crawl ever fetched */
+  history: { enqueued: number };
+  /** contracts a discover day listed, attached to the underlying their own name names */
+  link: { linked: number; unlinked: number };
+  /** tick files the site answered empty for a day its daily bar says traded */
+  retry: { enqueued: number };
+};
+
+/**
+ * Finishes what a drain made visible. Three things happen here, all offline:
+ *
+ * - the stored tick files are cleaned and turned into candles (raw -> Tick -> Candle);
+ * - the tick plan for the range is refreshed, because planning needs a daily bar to prove a
+ *   contract traded on a day and the history that proves it may have landed only now;
+ * - option contracts that still have no history at all (a discover day just listed them) get a
+ *   daily job, which is what their own bars and ticks need before they can exist;
+ * - those same contracts are attached to their underlying. Discover days list contracts without the
+ *   underlying code, so this is the name-based pass; without it a crawl left 460 current contracts
+ *   out of every page that groups by underlying.
+ * - a tick file the site answered empty for while its own daily bar says the contract traded is
+ *   queued again: that answer is transient (the same URL served the full history later), so it is
+ *   worth one more ask before it is reported as a permanent mismatch.
+ *
+ * `clean` rewrites a whole range, so that step is scoped to the tick days this run stored
+ * (`since`). The re-plan is idempotent (`skipDuplicates`), so it is safe to run over a wider range
+ * and it returns 0 once the range is complete.
+ */
+async function finishFetchedDays(
+  since: Date,
+  previous: { from: string; to: string } | null,
+): Promise<FinishedDays | null> {
+  // Clean runs first: the retry step reads the QualityReports that clean writes, and running them
+  // concurrently re-queued contract-days the clean in the same pass had just fixed.
+  const postProcess = await postProcessFetchedTicks(since);
+  const [replan, history, link, retry] = await Promise.all([
+    replanTicks(since, previous),
+    enqueueUnfetchedHistories(),
+    linkInstruments(prisma, [], { onlyUnlinked: true }),
+    requeueEmptyTickJobs(prisma),
+  ]);
+  if (
+    !postProcess &&
+    !replan &&
+    history.enqueued === 0 &&
+    link.linked === 0 &&
+    retry === 0
+  )
+    return null;
+  return { postProcess, replan, history, link, retry: { enqueued: retry } };
+}
+
+/**
+ * A discover day only enqueues identity jobs, so a contract listed today has a row and nothing else:
+ * no bars to prove it traded and no ticks. Fetching its history is what makes it visible to the tick
+ * plan and to the coverage table. `enqueueDailyJobs` skips keys that already exist, so a contract
+ * whose job failed or is still queued is left alone and this cannot loop.
+ */
+async function enqueueUnfetchedHistories(): Promise<{ enqueued: number }> {
+  const codes = (
+    await prisma.instrument.findMany({
+      where: { optionType: { not: null }, dailyBars: { none: {} } },
+      select: { insCode: true },
+    })
+  ).map((row) => row.insCode);
+  if (codes.length === 0) return { enqueued: 0 };
+  return { enqueued: await enqueueDailyJobs(prisma, codes) };
+}
+
+async function postProcessFetchedTicks(
+  since: Date,
+): Promise<PostProcessResult[] | null> {
+  const [dates, uncleaned] = await Promise.all([
+    prisma.rawFile.aggregate({
+      where: { kind: "TICKS", fetchedAt: { gte: since } },
+      _min: { date: true },
+      _max: { date: true },
+    }),
+    findUncleanedTickDays(prisma),
+  ]);
+  // The days this pass fetched, plus any day an earlier pass left uncleaned. Without the second
+  // part, a stop between the last fetch and the drain strands that day: `since` only ever moves
+  // forward, so no later run would look at those raw files again.
+  const days =
+    dates._min.date && dates._max.date
+      ? eachYyyymmdd(
+          formatYyyymmdd(dates._min.date),
+          formatYyyymmdd(dates._max.date),
+          false,
+        )
+      : [];
+  if (days.length === 0 && uncleaned.length === 0) return null;
+  const config = env();
+  const pool = openPool(config.DATABASE_URL);
+  try {
+    return await postProcessDays(
+      { prisma, pool, rawRoot: config.RAW_DATA_DIR },
+      [...days, ...uncleaned],
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * Heals the days an earlier run fetched but never cleaned — the usual way a stop lands is between
+ * the last fetch and the queue draining. It runs once when the worker starts, so an empty queue is
+ * no obstacle, and it is offline: no request leaves the machine, so the market-hours and schedule
+ * guards do not apply.
+ */
+async function postProcessUncleaned(): Promise<PostProcessResult[] | null> {
+  const days = await findUncleanedTickDays(prisma);
+  if (days.length === 0) return null;
+  const config = env();
+  const pool = openPool(config.DATABASE_URL);
+  try {
+    return await postProcessDays(
+      { prisma, pool, rawRoot: config.RAW_DATA_DIR },
+      days,
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+/**
+ * The range to re-plan is what this run was actually asked for: the days of the tick and discover
+ * jobs it finished, plus whatever the previous pass of the same run already covered. The accumulated
+ * part matters — a later pass only finishes the few days its own work touched, while the history
+ * fetched in between can prove trades on the older days of the range. It is pushed up to the newest
+ * day the refreshed daily history proves, because a range queued in the morning names the days that
+ * had traded then and today's session only becomes visible once the history lands.
+ */
+async function replanTicks(
+  since: Date,
+  previous: { from: string; to: string } | null,
+): Promise<{
+  from: string;
+  to: string;
+  planned: number;
+  enqueued: number;
+} | null> {
+  const [ticks, discovers, newest] = await Promise.all([
+    prisma.crawlJob.aggregate({
+      where: { kind: "TICKS", finishedAt: { gte: since } },
+      _min: { date: true },
+      _max: { date: true },
+    }),
+    prisma.crawlJob.aggregate({
+      where: { kind: "DISCOVER_DAY", finishedAt: { gte: since } },
+      _min: { date: true },
+      _max: { date: true },
+    }),
+    newestRefreshedTradingDay(since),
+  ]);
+  // `YYYYMMDD` sorts like a date, so the bounds need no parsing
+  const days = [
+    previous?.from,
+    previous?.to,
+    ticks._min.date && formatYyyymmdd(ticks._min.date),
+    ticks._max.date && formatYyyymmdd(ticks._max.date),
+    discovers._min.date && formatYyyymmdd(discovers._min.date),
+    discovers._max.date && formatYyyymmdd(discovers._max.date),
+    newest && formatYyyymmdd(newest),
+  ].filter((day): day is string => Boolean(day));
+  if (days.length === 0) return null;
+  const from = days.reduce((low, day) => (day < low ? day : low));
+  const to = days.reduce((high, day) => (day > high ? day : high));
+  const plan = await planTickJobs(prisma, { from, to, dryRun: false });
+  return { from, to, planned: plan.planned, enqueued: plan.enqueued };
+}
+
+/** The newest traded day among the contracts whose history this run refreshed. */
+async function newestRefreshedTradingDay(since: Date): Promise<Date | null> {
+  const rows = await prisma.$queryRaw<{ day: Date | null }[]>`
+    SELECT max(b.date) AS day
+    FROM "DailyBar" b
+    WHERE b."tradeCount" > 0
+      AND b."instrumentId" IN (
+        SELECT i.id
+        FROM "Instrument" i
+        JOIN "CrawlJob" j ON j."insCode" = i."insCode"
+        WHERE j.kind = 'DAILY_HISTORY'::"JobKind" AND j."finishedAt" >= ${since}
+      )
+  `;
+  return rows[0]?.day ?? null;
+}
+
 async function cmdWork(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const config = env();
+  const startedAt = new Date();
   assertDisk(config.RAW_DATA_DIR, config.MIN_FREE_DISK_GB);
   await resetStaleRunning(prisma);
 
   const { ctx } = makeLoopContext(flags);
   let stopping = false;
   const stop = () => {
-    if (stopping) return;
+    if (stopping) {
+      process.stderr.write("\nforced stop\n");
+      process.exit(130);
+    }
     stopping = true;
-    process.stdout.write("\nstopping after the current request\n");
+    process.stdout.write("\nstopping after the job in flight\n");
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
+
+  let lastDrainAt = startedAt;
+  let replanned: { from: string; to: string } | null = null;
 
   const result = await runWorker(ctx, {
     autostart: flags.autostart,
     intervalMs: config.WORKER_INTERVAL_MS,
     scheduleRaw: config.CRAWL_SCHEDULE,
+    shouldStop: () => stopping,
+    onStart: flags.noPost
+      ? undefined
+      : async () => {
+          // A worker stopped mid-crawl leaves the days it had fetched uncleaned: the drain pass is
+          // scoped to what it fetched itself. Repair them before the first claim, so a restart
+          // finishes the day even when the queue is already empty.
+          const cleaned = await postProcessUncleaned();
+          if (cleaned)
+            printJson({ command: "work", postProcessOnStart: cleaned });
+        },
+    onQueueDrained: flags.noPost
+      ? undefined
+      : async () => {
+          // A moving window: the next drain only processes what arrived since this one. Re-planning
+          // may refill the queue, which the loop picks up on its next pass. The range it covered is
+          // carried forward, so a later drain still re-plans the older days this worker touched.
+          const since = lastDrainAt;
+          lastDrainAt = new Date();
+          const finished = await finishFetchedDays(since, replanned);
+          if (!finished) return;
+          if (finished.replan) {
+            replanned = { from: finished.replan.from, to: finished.replan.to };
+          }
+          printJson({ command: "work", postProcess: finished });
+        },
   });
 
   if (result.stopped === "BLOCKED") {

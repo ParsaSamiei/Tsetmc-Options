@@ -382,8 +382,9 @@ it("aggregates coverage, rejected reasons and gaps for the quality page and expo
   expect(metrics.statusDays).toMatchObject({ OK: 1, MISSING_RAW: 1 });
   expect(metrics.underlyingsRepresented).toBe(1);
   expect(metrics.coverageByJalaliYear[0]).toMatchObject({
-    contracts: 1,
-    contractsCovered: 1,
+    jalaliYear: 1405,
+    tradedContractDays: 2,
+    crawledContractDays: 1,
   });
   expect(metrics.checks.allUnderlyingsRepresented).toBe(true);
   expect(metrics.checks.dayCoverageAtLeast98).toBe(false);
@@ -394,6 +395,8 @@ it("aggregates coverage, rejected reasons and gaps for the quality page and expo
   });
 
   const markdown = qualityMarkdown(metrics);
+  expect(markdown).toContain("## Crawl coverage by year");
+  expect(markdown).toContain("| 1405 | 2 | 1 | 50.00% |");
   expect(markdown).toContain("## Known gaps");
   expect(markdown).toContain("اهروم");
   const csv = qualityGapCsv(metrics);

@@ -140,6 +140,87 @@ it("runs when the UI flipped the control row to RUNNING and hearts every loop", 
   expect(job?.status).toBe("DONE");
 });
 
+it("finishes the job in flight and claims nothing more after a stop signal", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  let stopping = false;
+  const { ctx, mock, prisma } = await workerFixture(() => {
+    // A Ctrl-C lands while the request is in flight.
+    stopping = true;
+    return { status: 200, body: TICKS_BODY };
+  });
+  await ensureControl(prisma, ["TICKS"]);
+  await setDesiredState(prisma, "RUNNING");
+
+  const result = await runWorker(ctx, {
+    autostart: false,
+    intervalMs: 1,
+    scheduleRaw: "",
+    shouldStop: () => stopping,
+  });
+
+  expect(result.stopped).toBe("SIGNAL");
+  expect(mock.requests).toHaveLength(1);
+  const job = await prisma.crawlJob.findUnique({ where: { key: KEY } });
+  expect(job?.status).toBe("DONE");
+});
+
+it("finishes a drained queue once, and a failing finish does not stop the worker", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  const { ctx, prisma } = await workerFixture();
+  await ensureControl(prisma, ["TICKS"]);
+  await setDesiredState(prisma, "RUNNING");
+
+  let drains = 0;
+  const result = await runWorker(ctx, {
+    autostart: false,
+    intervalMs: 5,
+    scheduleRaw: "",
+    maxLoops: 4,
+    onQueueDrained: async () => {
+      drains += 1;
+      throw new Error("clean failed");
+    },
+  });
+
+  // once for the job that emptied the queue, not once per idle loop after it
+  expect(drains).toBe(1);
+  expect(result.stopped).toBeNull();
+  expect(result.blocked).toBe(false);
+});
+
+it("repairs stranded days once at startup, even with an empty queue", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  const { ctx, mock, prisma } = await workerFixture();
+  await ensureControl(prisma, ["TICKS"]);
+  await setDesiredState(prisma, "RUNNING");
+  await prisma.crawlJob.deleteMany({ where: { key: KEY } });
+
+  let starts = 0;
+  const result = await runWorker(ctx, {
+    autostart: false,
+    intervalMs: 5,
+    scheduleRaw: "",
+    maxLoops: 3,
+    onStart: async () => {
+      starts += 1;
+      throw new Error("repair failed");
+    },
+  });
+
+  // A stop between the last fetch and the drain leaves days uncleaned; the repair must run when
+  // the worker comes back even though there is nothing left to claim, and it must not kill it.
+  expect(starts).toBe(1);
+  expect(result.stopped).toBeNull();
+  expect(result.blocked).toBe(false);
+  expect(mock.requests).toHaveLength(0);
+});
+
 it("idles outside the schedule window instead of exiting", async ({
   skip,
 }: TestContext) => {

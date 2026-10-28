@@ -33,7 +33,47 @@ export type WorkerRunOptions = {
   scheduleRaw: string;
   /** test hook: stop after N loops */
   maxLoops?: number;
+  /**
+   * Set by the CLI's signal handlers. The loop finishes the job in flight, claims nothing more and
+   * returns with `stopped: "SIGNAL"` — the old behaviour printed "stopping" and kept crawling.
+   */
+  shouldStop?: () => boolean;
+  /**
+   * Runs once before the first claim: offline repair work (days an earlier run left uncleaned) that
+   * must happen even when the queue is already empty and the crawl guards say pause. Failures are
+   * logged, never fatal — the crawl itself is unaffected.
+   */
+  onStart?: () => Promise<void>;
+  /**
+   * Called when the queue drains after at least one job ran, so the Docker worker can finish the
+   * pipeline (raw -> Tick -> Candle) without a second command. Failures here are logged, never
+   * allowed to kill the loop: the crawl already succeeded.
+   */
+  onQueueDrained?: () => Promise<void>;
 };
+
+const POST_PROCESS_HEARTBEAT_MS = 10_000;
+
+/**
+ * Post-processing runs for tens of minutes with no job to claim, and the UI treats a heartbeat older
+ * than 30 s as a dead worker (docs/07). Keep it fresh so a busy worker is not reported as stopped.
+ */
+async function withPostProcessHeartbeat<T>(
+  ctx: JobLoopContext,
+  task: () => Promise<T>,
+): Promise<T> {
+  const timer = setInterval(() => {
+    void writeHeartbeat(ctx.prisma, {
+      workerState: "POST_PROCESSING",
+      currentJobKey: null,
+    }).catch(() => undefined);
+  }, POST_PROCESS_HEARTBEAT_MS);
+  try {
+    return await task();
+  } finally {
+    clearInterval(timer);
+  }
+}
 
 /**
  * The normal way to run the crawl: poll the `CrawlControl` row every few seconds, obey the
@@ -52,9 +92,30 @@ export async function runWorker(
   await ensureControl(ctx.prisma, ctx.kinds);
   if (opts.autostart) await setDesiredState(ctx.prisma, "RUNNING");
 
+  if (opts.onStart) {
+    try {
+      await withPostProcessHeartbeat(ctx, opts.onStart);
+    } catch (error) {
+      process.stderr.write(
+        `startup post-processing failed (the crawl itself is safe): ${
+          error instanceof Error ? error.message : String(error)
+        }\n`,
+      );
+    }
+  }
+
   let loops = 0;
+  let ranSinceDrain = 0;
   while (opts.maxLoops === undefined || loops < opts.maxLoops) {
     loops += 1;
+    if (opts.shouldStop?.()) {
+      return {
+        loops,
+        blocked: false,
+        stopped: "SIGNAL",
+        schedule: formatSchedule(schedule),
+      };
+    }
     const control = await readControl(ctx.prisma);
     if (!control) {
       await writeHeartbeat(ctx.prisma, {
@@ -117,6 +178,20 @@ export async function runWorker(
     const result = await processOneJob(ctx, job);
     const pending = await pendingJobCount(ctx.prisma, ctx.kinds);
     printProgress(ctx, result.line, pending);
+    if (result.line.outcome === "DONE") ranSinceDrain += 1;
+
+    if (pending === 0 && ranSinceDrain > 0 && opts.onQueueDrained) {
+      ranSinceDrain = 0;
+      try {
+        await withPostProcessHeartbeat(ctx, opts.onQueueDrained);
+      } catch (error) {
+        process.stderr.write(
+          `post-processing failed (the crawl itself is safe): ${
+            error instanceof Error ? error.message : String(error)
+          }\n`,
+        );
+      }
+    }
 
     if (result.blocked) {
       await setBlocked(

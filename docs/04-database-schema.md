@@ -217,8 +217,11 @@ model Candle {
   is the cleaner's **0-based position inside one Tehran second**, assigned after sorting the rows by
   ascending `nTran` (1 = first trade of the day; a row with no `nTran` keeps its reverse-of-API
   position instead of a guess). It is not `nTran` itself, which is stored separately in `tranNo`.
-  `canceled` is not stored; no non-zero example exists yet, so the cleaner
-  must record any it sees in `QualityReport.notes` rather than silently drop or keep them.
+  `canceled` is not stored; the cleaner **drops** those rows and counts them as `rejected.canceled`.
+  The site's daily `tradeCount` excludes canceled trades (measured: `rows − canceled == dailyTradeCount`
+  on 42 of the 43 non-empty MISMATCH days in the 10-day backfill), so keeping them made every day with
+  a cancellation read as `MISMATCH`. The count stays in `QualityReport.notes`, so nothing disappears
+  silently.
 - **`QualityReport.notes` is JSON** (`{"notes": [...], "rejected": {reason: count}}`) so the rejected
   breakdown is queryable without re-reading raw files. Rows written straight from SQL
   (`MISSING_RAW`) hold a plain sentence, so readers must accept both — see `decodeQualityNotes()`.

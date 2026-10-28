@@ -45,6 +45,10 @@ async function listTickFiles(
   const raws = await prisma.rawFile.findMany({
     where: {
       kind: "TICKS",
+      // Only a successful response is a tick payload. A failed re-fetch keeps its body on disk
+      // (raw is sacred), and cleaning that HTML would report PARSE_ERROR over the day's last good
+      // Tick rows for no reason; the stored QualityReport stays as it was.
+      httpStatus: 200,
       ...(opts.insCode ? { insCode: opts.insCode } : {}),
       ...(from || to
         ? {

@@ -38,20 +38,120 @@ schedule is unchanged, and the market-hours guard was never bypassed.
 The quality checks all report false on this slice: coverage is far below 98 percent because only
 two days of six contracts exist. That is the honest state, not a bug in the checks.
 
+## Ten-day backfill for every listed contract (2026-10-28)
+
+The window is the ten newest traded days, 2026-10-14 to 2026-10-27. The site had no 2026-10-28
+session yet when the crawl started (a freshly refreshed daily history still ended at `20261027`),
+so there was nothing to fetch for today.
+
+| Item                              | Value                                                                                |
+| --------------------------------- | ------------------------------------------------------------------------------------ |
+| Trading days requested            | 10: 10-14, 10-17, 10-18, 10-19, 10-20, 10-21, 10-24, 10-25, 10-26, 10-27             |
+| Wall clock                        | 15:07 to 16:31 Tehran, inside the committed `13:00-18:00` window; no guard bypassed  |
+| Jobs finished                     | 7,402: 5,843 ticks, 1,365 daily history, 186 instrument info, 8 discover             |
+| Outcomes                          | 0 failed, 0 blocked, 0 left in the queue at the end                                  |
+| Measured crawl runs               | 42.3 minutes for 5,772 jobs; 24.4 minutes for 2,686 jobs after the fixes below       |
+| Request rate, second run          | 110.3 jobs per minute, against the 120 per minute that `REQUEST_DELAY_MS=500` allows |
+| Contract-days with a tick file    | 5,855, one per contract and traded day                                               |
+| Tick rows read back               | 505 per file on average over the ten days                                            |
+| Raw bytes recorded                | 578 MB uncompressed in `RawFile.bytes`; 20.9 MB gzipped on disk, 3,576 bytes a file  |
+| Instruments without an underlying | 471 of 1,365                                                                         |
+
+Coverage per day: expected is every contract whose daily bar shows a trade, raw is a tick file on
+disk, cleaned is a file the cleaner read. All ten days are exact, and `/crawl` shows each as «کامل».
+
+| Day        | Expected | Raw | Cleaned |
+| ---------- | -------- | --- | ------- |
+| 2026-10-14 | 659      | 659 | 659     |
+| 2026-10-17 | 629      | 629 | 629     |
+| 2026-10-18 | 644      | 644 | 644     |
+| 2026-10-19 | 582      | 582 | 582     |
+| 2026-10-20 | 583      | 583 | 583     |
+| 2026-10-21 | 543      | 543 | 543     |
+| 2026-10-24 | 476      | 476 | 476     |
+| 2026-10-25 | 571      | 571 | 571     |
+| 2026-10-26 | 591      | 591 | 591     |
+| 2026-10-27 | 577      | 577 | 577     |
+
+`MISMATCH` was 190 rows when that crawl ended. 147 were tick files that came back as
+`{"tradeHistory":[]}` although the daily list for the same contract reported trades (139 of them on
+2026-10-24, the rest on 2026-10-11); the other 43 had ticks but disagreed on the count. Both causes
+are fixed:
+
+- **The site's daily `tradeCount` does not include canceled trades.** On the 43 non-empty rows,
+  `rows − canceled == dailyTradeCount` on 42. The cleaner now drops `canceled != 0` rows and counts
+  them as `rejected.canceled` (704 rows over the whole corpus), so `Tick` is on the same basis as
+  the number it is compared with. The one outlier (2026-10-12, 1 tick against a daily 0) disappeared
+  when the daily history was refreshed.
+- **An empty file is not a final answer when the daily bar says the contract traded.** A live request
+  for a 2026-10-24 contract whose stored raw was 39 bytes returned its full `tradeHistory`
+  (nTran 46497…). The crawl now re-queues such contract-days (at most three attempts, `retry` in the
+  finish JSON) and `tickFileIsUsable` no longer resumes on an empty file the daily bar contradicts.
+  Re-fetching the 147 and re-cleaning all 7,406 usable files left **10** `MISMATCH` rows, all on
+  2026-10-11, which is outside the ten-day window: 8 the site answers 502/500 for, and 2 that count
+  one more trade than the daily list (ضمخا9021 15 vs 14, طهرم9029 6 vs 5). They stay flagged.
+
+The ten-day window itself is fully `OK`: bars, raw files and cleaned days match on all ten days
+(5,855 contract-days).
+
+After the repair and a full re-clean and candle rebuild (896 MB total measured with
+`pg_total_relation_size`):
+
+| Table         | Rows      | Size   |
+| ------------- | --------- | ------ |
+| Tick          | 4,077,862 | 753 MB |
+| Candle        | 531,285   | 110 MB |
+| DailyBar      | 84,011    | 10 MB  |
+| QualityReport | 44,643    | 8.5 MB |
+| CrawlJob      | 10,547    | 3.1 MB |
+| RawFile       | 9,366     | 2.6 MB |
+| Instrument    | 1,377     | 504 kB |
+
+Three bugs were found, all invisible from the code and visible from the numbers:
+
+- A daily-history job reused its stored raw file instead of asking the site: 1,365 "refreshes"
+  finished in 10 to 30 ms each with no HTTP request, and the contract data stayed at the day it was
+  first fetched while the job reported `DONE`. An online daily job now always fetches.
+- The tick plan was taken once, before the history that proves which contracts traded had landed:
+  4,618 tick jobs queued against 5,391 proven contract-days. `crawl` now finishes the fetched days,
+  re-plans and drains again (up to four passes) until a pass adds nothing.
+- A re-queued tick day whose stored raw was empty was "finished" in 0–4 ms because the resume check
+  trusted it, so the retry never reached the network. `tickFileIsUsable` now treats an empty file as
+  usable only when the daily bar agrees there were no trades.
+
+The table below is the state at the end of that first crawl, kept for comparison with the repaired
+one above:
+
+| Table         | Rows      | Size   |
+| ------------- | --------- | ------ |
+| Tick          | 2,957,105 | 530 MB |
+| Candle        | 402,870   | 81 MB  |
+| DailyBar      | 83,200    | 9.8 MB |
+| QualityReport | 12,958    | 5.0 MB |
+| CrawlJob      | 8,605     | 2.5 MB |
+| RawFile       | 7,702     | 2.1 MB |
+| Instrument    | 1,365     | 484 kB |
+
 ## Capacity extrapolation for one Jalali year
 
-Based on the measured numbers above, with the caveats under the table.
+The first column was computed from the 20-request slice of 2026-10-27; the second replaces it with
+the 5,855 files of the ten-day backfill. The revised numbers are the ones to quote.
 
-| Quantity                           | Estimate                                                 |
-| ---------------------------------- | -------------------------------------------------------- |
-| Tick requests for 1404             | about 226,000 (905 contracts x roughly 250 trading days) |
-| Running time at 128.7 requests/min | about 29 hours                                           |
-| Raw storage, gzipped               | about 146 MB                                             |
-| Raw storage, uncompressed          | about 2.3 GB                                             |
+| Quantity                    | First estimate, 20 requests               | Revised, 5,855 files                        |
+| --------------------------- | ----------------------------------------- | ------------------------------------------- |
+| Tick requests for 1404      | about 226,000 (905 contracts × ~250 days) | about 341,000 (1,365 contracts × ~250 days) |
+| Running time at 120 req/min | about 29 hours at 128.7 requests/min      | about 47 hours                              |
+| Raw storage, gzipped        | about 146 MB                              | about 1.2 GB                                |
+| Raw storage, uncompressed   | about 2.3 GB                              | about 34 GB                                 |
+| Tick rows in Postgres       | not measured                              | about 74 million, about 14 GB               |
 
-Caveats: the 12 measured files are all from one underlying, and quiet contracts compress to a few
-hundred bytes while active ones reach almost 2 KB. Expired contracts trade on fewer days, so the
-day count per contract is an upper bound. Nothing here has been measured across a full year yet.
+Caveats: the tick average is 3,576 bytes gzipped and 98,746 bytes uncompressed per contract-day,
+but it mixes 19-byte files for contract-days the site answers with an empty `tradeHistory` and busy
+files well above 100 KB, so a quiet or an active month shifts it. Expired contracts trade on fewer
+days, so 250 days per contract is an upper bound and this is the highest the year can cost. The
+1,365 contracts include 471 with no underlying link, which the registry work will reclassify. The
+tick-row projection uses the measured 296,000 ticks per trading day and 188 bytes per row with
+indexes; nothing here has been measured across a full year yet.
 
 ## Seed dataset (2026-10-27)
 

@@ -50,9 +50,13 @@ npm run dev
 
 The five data pages are `force-dynamic` (rendered per request) rather than prerendered, because an image build has no database to read from. `/crawl` is static and fetches client-side.
 
-Nothing crawls by itself: `docker compose up` starts the database and the web app only. The crawl is
-run by a worker process, and the `/crawl` page both queues its jobs and starts or pauses it — see
-[Crawler](#crawler).
+`npm run dev` starts **both** the Next.js app and the crawl worker in one terminal (the queue only
+moves while a worker process is alive), and Ctrl-C stops both after the job in flight. Use
+`npm run dev:web` when you only want the web app — queued jobs then wait until a worker runs.
+
+Nothing crawls by itself when the stack is started with `docker compose up`: that starts the database
+and the web app only. The crawl is run by a worker process, and the `/crawl` page both queues its
+jobs and starts or pauses it — see [Crawler](#crawler).
 
 ## Crawler
 
@@ -63,16 +67,17 @@ npm run crawler -- report                                                       
 npm run crawler -- discover --from 2026-10-17 --to 2026-10-17 --offline             # instrument registry
 npm run crawler -- info --offline --watch                                            # contract identity
 npm run crawler -- daily --offline --insCode 637801642303120                         # daily history
-npm run crawler -- plan --dry-run                                                    # tick-job planner
-npm run crawler -- crawl --limit 200                                                 # worker, one pass then exit
-npm run crawler -- work                                                              # worker, until stopped from the UI
+npm run crawler -- plan --last 10                                                   # tick jobs for the 10 newest traded days
+npm run crawler -- crawl --last 10                                                  # queue that range, drain it, clean, candles, re-plan
+npm run crawler -- crawl --limit 200                                                # worker, one pass then clean+candles for what it fetched
+npm run crawler -- work                                                             # worker, until stopped from the UI
 npm run crawler -- clean --from 2026-10-14 --to 2026-10-17                           # raw → ticks + quality
 npm run crawler -- quality --from 2026-10-14 --to 2026-10-17                         # re-run the checks only
 npm run crawler -- candles --from 2026-10-14 --to 2026-10-17                         # M1/M5/M15/H1
 npm run crawler -- status                                                            # jobs, registry, disk, worker
 ```
 
-Long runs on a MacBook: `caffeinate -i npm run crawler -- work`. The worker idles outside the `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 market window, so it can stay running around the clock. If it dies, rerun the same command — the queue resumes.
+Long runs on a MacBook: `caffeinate -i npm run crawler -- work`. The worker idles outside the `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 market window, so it can stay running around the clock. If it dies, rerun the same command — the queue resumes. `npm run dev` already includes one worker, so do not also start the Docker `crawler` service or a second `work`: two workers double the request rate.
 
 `CRAWL_SCHEDULE` may be left empty, which drops the time-window rule entirely and lets the worker
 run whenever it is told to. That is the setting on this machine: the human starts and stops the crawl
@@ -83,12 +88,38 @@ off — they come from `docs/00-ai-instructions.md`.
 
 The `/crawl` page has a form that fills the queue, so no CLI is needed to plan work:
 
-1. Pick a date range, tick the kinds (`DISCOVER_DAY`, `DAILY_HISTORY`, `TICKS`), press **پیش‌نمایش** to price the range, then **افزودن به صف** to write it. `POST /api/crawl/enqueue` writes `CrawlJob` rows only — it never calls TSETMC, and job keys match `crawler plan`, so queueing the same range twice adds nothing.
-2. Start a worker and leave it running: `docker compose --profile crawl up -d crawler` or `caffeinate -i npm run crawler -- work`.
-   A container reads no `.env`, so compose forwards `CRAWL_SCHEDULE` (and the delay/disk/start-date)
-   into it; if that line is missing the worker silently uses the overnight default and idles with
+1. Pick a date range, or press **۵ / ۱۰ / ۳۰ روز** for the newest traded days, tick the kinds
+   (`DISCOVER_DAY`, `DAILY_HISTORY`, `TICKS`), press **پیش‌نمایش** to price the range, then
+   **افزودن به صف** to write it. `POST /api/crawl/enqueue` writes `CrawlJob` rows only — it never
+   calls TSETMC, and job keys match `crawler plan`, so queueing the same range twice adds nothing.
+   Re-queued `DAILY_HISTORY` jobs that had already finished are re-queued for a refresh, because one
+   response carries a contract's whole history — and a daily job that runs online always asks the
+   site again, so the refresh really picks up the newest trading day.
+2. Have a worker running. `npm run dev` already starts one next to the web app; the alternatives are
+   `docker compose --profile crawl up -d crawler` or `caffeinate -i npm run crawler -- work` — run
+   exactly one of them, since each worker is a separate rate-limited client.
+   A container reads no `.env`, so compose forwards `CRAWL_SCHEDULE` (and the delay/disk/start-date,
+   plus the raw/log/export directories, which are mounted so the page can read the crawl log); if the
+   schedule line is missing the worker silently uses the overnight default and idles with
    «در انتظار پنجره زمانی». Recreate it after changing any of them.
 3. Press **شروع خزش** (or **توقف خزش**) on the same page. That writes `CrawlControl.desiredState`; the worker polls it every few seconds.
+4. Watch **پوشش داده** on the same page: a Jalali calendar of the trading days, one month at a time.
+   Each day is marked fully covered, partial, queued, waiting for the cleaner or not crawled at all —
+   grey cells are days the daily bars do not know (a holiday, or a history nobody fetched yet).
+   Click a day for its counts (contracts traded, tick files stored, cleaned, still queued). The
+   calendar, not the queue count, is the honest answer to "what is still missing".
+
+The worker cleans and builds candles for the days it fetched by itself once the queue drains
+(`--no-post` to skip), then re-plans the ticks for that range, because a tick job needs a daily bar to
+prove the contract traded and those may have landed after the range was queued. It also repairs, at
+startup, any day a previous run fetched but never finished cleaning — stopping the worker between its
+last fetch and the drain leaves exactly that, and no later drain would look at those files again.
+It also queues history for contracts the registry has but never fetched, and links newly listed contracts to their
+underlying — a discover day names contracts without the underlying code, so only that pass makes them
+visible to the chain, instrument and quality pages. A tick file the site answered empty on a day its
+own daily bar says traded is queued once more (at most three attempts), because that answer is
+transient: the same URL served the full history later. `crawl` repeats that finish-and-re-plan until it
+adds nothing, so a crawl ends with data the site can actually read.
 
 The page cannot bypass the guards: a blocked, disk-low or market-hours worker stays stopped however
 many jobs the form queues, and `--ignore-market-hours` is deliberately not exposed in the UI.

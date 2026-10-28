@@ -138,15 +138,18 @@ describe("cleanTradeHistory", () => {
     expect(strict.rejected.out_of_session).toBe(2);
   });
 
-  it("notes a non-zero canceled flag rather than silently dropping the row", () => {
+  it("drops canceled trades and counts them, because the daily count excludes them", () => {
     const body = JSON.stringify({
       tradeHistory: [
-        { nTran: 1, hEven: 100400, pTran: 11, qTitTran: 5, canceled: 1 },
+        { nTran: 1, hEven: 100400, pTran: 11, qTitTran: 5, canceled: 0 },
+        { nTran: 2, hEven: 100500, pTran: 11, qTitTran: 5, canceled: 1 },
       ],
     });
     const result = cleanTradeHistory(body, "20261017");
     expect(result.ticks).toHaveLength(1);
-    expect(result.notes.join(" ")).toContain("canceled!=0");
+    expect(result.rejected.canceled).toBe(1);
+    expect(result.rejectedTotal).toBe(1);
+    expect(result.notes.join(" ")).toContain("canceled");
   });
 
   it("is deterministic: the same bytes give the same rows twice", () => {

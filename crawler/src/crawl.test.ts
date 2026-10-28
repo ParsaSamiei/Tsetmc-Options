@@ -7,7 +7,11 @@ import { yyyymmddToUtcDate } from "@/lib/dates";
 import { ticksJobKey } from "@/lib/plan";
 import { createFetcher } from "./http";
 import { buildJobRunner } from "./runJob";
-import { claimNextJob, enqueueTickJobs } from "@/lib/queue";
+import {
+  claimNextJob,
+  enqueueTickJobs,
+  requeueEmptyTickJobs,
+} from "@/lib/queue";
 import {
   createLoopContext,
   runPendingJobs,
@@ -193,6 +197,76 @@ it("keeps the raw body of an empty HTTP 500, retries it, and does not trip the b
   });
   const second = await run(ctx, 1);
   expect(second.processed).toBe(1);
+});
+
+it("re-fetches an empty stored day when the daily bar says it traded", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  const empty = JSON.stringify({ tradeHistory: [] });
+  const { rawRoot, ctx, requests } = await prepare((_path, seen) => ({
+    status: 200,
+    body: seen === 1 ? empty : TICKS_BODY,
+  }));
+  const instrument = await db.prisma.instrument.findFirstOrThrow();
+  await db.prisma.dailyBar.create({
+    data: {
+      instrumentId: instrument.id,
+      date: yyyymmddToUtcDate(DAY),
+      tradeCount: 3,
+    },
+  });
+
+  await run(ctx, 1);
+  const gz = path.join(rawRoot, "ticks", INS_CODE, `${DAY}.json.gz`);
+  expect(gunzipSync(readFileSync(gz)).toString("utf8")).toBe(empty);
+
+  await db.prisma.crawlJob.update({
+    where: { key: KEY },
+    data: {
+      status: "PENDING",
+      attempts: 0,
+      nextRunAt: new Date(Date.now() - 1000),
+    },
+  });
+  const second = await run(ctx, 1);
+  expect(second.processed).toBe(1);
+  expect(requests).toHaveLength(2);
+  expect(
+    JSON.parse(gunzipSync(readFileSync(gz)).toString("utf8")).tradeHistory,
+  ).toHaveLength(3);
+});
+
+it("re-queues a tick day the site answered empty while its daily bar says it traded", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  await prepare(() => ({ status: 200, body: TICKS_BODY }));
+  const instrument = await db.prisma.instrument.findFirstOrThrow();
+  await db.prisma.qualityReport.create({
+    data: {
+      instrumentId: instrument.id,
+      date: yyyymmddToUtcDate(DAY),
+      status: "MISMATCH",
+      ticksParsed: 0,
+      dailyTradeCount: 3,
+      matchRatio: 0,
+    },
+  });
+  await db.prisma.crawlJob.update({
+    where: { key: KEY },
+    data: { status: "DONE", attempts: 1 },
+  });
+
+  expect(await requeueEmptyTickJobs(db.prisma)).toBe(1);
+  const requeued = await db.prisma.crawlJob.findUnique({ where: { key: KEY } });
+  expect(requeued?.status).toBe("PENDING");
+
+  await db.prisma.crawlJob.update({
+    where: { key: KEY },
+    data: { status: "DONE", attempts: 3 },
+  });
+  expect(await requeueEmptyTickJobs(db.prisma)).toBe(0);
 });
 
 it("trips the circuit breaker on repeated 403s and leaves the queue resumable", async ({
