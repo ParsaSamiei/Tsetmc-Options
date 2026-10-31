@@ -2,7 +2,7 @@
 
 University course project (IUST, Trading Algorithms, Phase 1): a local web platform that discovers, crawls, stores, cleans, and serves **tick data** for the Iranian **options** market from TSETMC.
 
-Phase 1 covers 25 underlyings and their option contracts (active and expired) from 1402 onward. Phase 2 (AI research) is out of scope.
+Phase 1 covers 25 underlyings and their option contracts (active and expired) from 1402 onward; the stored daily history reaches back to 1401-05-31, which is why the date pickers start at 1401. Phase 2 (AI research) is out of scope.
 
 ```
 TSETMC  →  crawler (Node)  →  data/raw gzip files
@@ -14,7 +14,9 @@ TSETMC  →  crawler (Node)  →  data/raw gzip files
 
 ## Status
 
-Roadmap Steps 1–7, 9 and 10 are done: registry + daily history + job planner (3), queue and tick worker (4), cleaner and quality report (5), candle builder (6), and the Persian RTL web app with charts, chain, contract, crawl control and quality pages (7). Reproducibility from a clean clone was verified in an isolated database (9/10).
+Roadmap Steps 1–7, 9 and 10 are done: registry + daily history + job planner (3), queue and tick worker (4), cleaner and quality report (5), candle builder (6), and the Persian RTL web app with charts, chain, contract, crawl control and quality pages (7). Reproducibility from a clean clone was verified in an isolated database (9/10). Step 11's demo script, architecture diagram and report outline are drafted in `docs/13-demo-and-report.md`; the spoken rehearsal is the human's.
+
+The follow-ups asked for once the app ran locally are in place: jobs are queued from `/crawl`, the worker runs unscheduled, «پوشش داده» shows which days are harvested, the contract chart has a «روزانه» view of the full daily history up to the selected day, and the instruments and crawl date fields are Persian pickers. `docs/11-roadmap.md` records each change.
 
 Step 8 — the real 1404 crawl slice — is **not run**: it needs the human's go-ahead on the disk gate. `docs/measurements.md` has the measured bytes/tick and the extrapolation for the full crawl.
 
@@ -88,7 +90,8 @@ off — they come from `docs/00-ai-instructions.md`.
 
 The `/crawl` page has a form that fills the queue, so no CLI is needed to plan work:
 
-1. Pick a date range, or press **۵ / ۱۰ / ۳۰ روز** for the newest traded days, tick the kinds
+1. Pick the range in the Persian calendar (سال / ماه / روز selects, 1401 onward; the page posts the
+   Gregorian ISO the API expects), or press **۵ / ۱۰ / ۳۰ روز** for the newest traded days, tick the kinds
    (`DISCOVER_DAY`, `DAILY_HISTORY`, `TICKS`), press **پیش‌نمایش** to price the range, then
    **افزودن به صف** to write it. `POST /api/crawl/enqueue` writes `CrawlJob` rows only — it never
    calls TSETMC, and job keys match `crawler plan`, so queueing the same range twice adds nothing.
@@ -120,6 +123,11 @@ visible to the chain, instrument and quality pages. A tick file the site answere
 own daily bar says traded is queued once more (at most three attempts), because that answer is
 transient: the same URL served the full history later. `crawl` repeats that finish-and-re-plan until it
 adds nothing, so a crawl ends with data the site can actually read.
+
+The cleaner drops trades the exchange marks canceled (counted as `rejected.canceled`) instead of storing
+them: the site's daily `tradeCount` excludes canceled trades, so a tick series that keeps them can never
+agree with it. `docs/06-cleaning-quality.md` has the measurement — `rows − canceled == dailyTradeCount`
+on 42 of 43 non-empty backfill days.
 
 The page cannot bypass the guards: a blocked, disk-low or market-hours worker stays stopped however
 many jobs the form queues, and `--ignore-market-hours` is deliberately not exposed in the UI.
@@ -164,11 +172,12 @@ and `/api/stream` returning real seeded rows. Procedure and results: `docs/10-lo
 npm run typecheck && npm run lint && npx prettier --check src && npm run test && npm run build
 ```
 
-143 tests in 25 files. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
+169 tests in 27 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
 
 ## Links
 
 - Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`; demo script and report outline in `docs/13-demo-and-report.md`)
+- Code map: `graphify-out/` (committed knowledge graph — `graphify query "<question>"` to explore, `graphify update .` after code changes)
 - GitHub: _add the repository URL_
 - Trello: _add the board URL_
 
