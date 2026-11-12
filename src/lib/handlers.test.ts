@@ -440,6 +440,40 @@ describe("tick endpoints", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  it("walks the same day backwards with order=desc, newest tick first", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const first = await (
+      await getTicks(
+        prisma,
+        String(callId),
+        request(`/instruments/${callId}/ticks?date=${DAY}&limit=2&order=desc`),
+      )
+    ).json();
+    expect(first.order).toBe("desc");
+    expect(
+      first.rows.map(
+        (row: { price: number; seq: number }) => `${row.price}:${row.seq}`,
+      ),
+    ).toEqual(["106:1", "105:0"]);
+    expect(first.nextCursor).toBeTruthy();
+
+    const second = await (
+      await getTicks(
+        prisma,
+        String(callId),
+        request(
+          `/instruments/${callId}/ticks?date=${DAY}&limit=2&order=desc&cursor=${first.nextCursor}`,
+        ),
+      )
+    ).json();
+    expect(second.rows.map((row: { price: number }) => row.price)).toEqual([
+      100,
+    ]);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it("answers the last traded premium at a moment, including across a gap", async ({
     skip,
   }: TestContext) => {

@@ -156,8 +156,15 @@ No login, no admin area, no user settings.
   trip to our own API).
 - Interactive parts (chart timeframe, day selector, tick pagination): client components calling the
   `/api/...` endpoints.
-- Tick table: paginated or virtualized (e.g. 200 rows per page, cursor "load more"); never render
-  more than a few thousand rows at once.
+- Tick table: **newest first, 50 rows to a page** with «صفحه قبل» / «صفحه بعد», not a "load more" that
+  appends the day into one long table. The endpoint stays cursor-only (`07`), so the component
+  remembers the cursor each page returned and asks for page _i_ with the cursor of page _i-1_; going
+  back is a real page fetch, and only the current page is in the DOM. `order=desc` is what makes page 1
+  the close of the session rather than its opening minute. The page number is a position — «از ۳۱»
+  would need a `COUNT(*)` on `Tick`, which this section forbids — so the last page is labelled as such
+  when its `nextCursor` comes back null, and the readout says «تازه‌ترین اول» so the direction is not a
+  guess. Changing the day remounts the table (`key={day}`), so page 3 of one day is never shown as
+  page 3 of the next.
 - Every data view has **skeleton (loading), empty and error states**. An empty contract (no ticks) says why
   (no trades / not crawled / failed) using the quality status.
 

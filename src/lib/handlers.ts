@@ -224,9 +224,11 @@ export async function getTicks(
       to: bounds.to,
       limit: input.limit,
       cursor,
+      order: input.order,
     });
     return jsonResponse({
       date: input.date,
+      order: input.order,
       rows: page.rows,
       nextCursor: page.nextCursor ? encodeTickCursor(page.nextCursor) : null,
       returned: page.rows.length,

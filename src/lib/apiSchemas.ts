@@ -43,6 +43,8 @@ export const dailyQuery = z.object({
 export const ticksQuery = z.object({
   date: DATE,
   cursor: z.string().min(1).optional(),
+  /** `desc` walks the day backwards from its last trade; the cursor means "older than this". */
+  order: z.enum(["asc", "desc"]).default("asc"),
   limit: TICK_LIMIT,
 });
 

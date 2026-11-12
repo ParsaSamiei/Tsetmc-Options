@@ -265,7 +265,8 @@ export default async function InstrumentPage({
               </span>
             </h2>
             <Suspense fallback={<TableSkeleton rows={8} columns={4} />}>
-              <TickTable instrumentId={id} day={day} />
+              {/* `key` remounts the pager with the day, so page 3 of one day is never page 3 of the next. */}
+              <TickTable key={day} instrumentId={id} day={day} />
             </Suspense>
           </section>
 

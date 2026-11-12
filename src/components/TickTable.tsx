@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DataTable, type Column } from "@/components/DataTable";
 import { TableSkeleton } from "@/components/Skeleton";
 import { Button, EmptyState, ErrorState } from "@/components/States";
@@ -15,7 +15,9 @@ type Tick = {
   tranNo: number | null;
 };
 
-const PAGE = 200;
+type Page = { rows: Tick[]; nextCursor: string | null };
+
+const PAGE = 50;
 
 const columns: Column<Tick>[] = [
   {
@@ -44,7 +46,15 @@ const columns: Column<Tick>[] = [
   },
 ];
 
-/** Cursor paging so a busy day never renders more than a few thousand rows (docs/08). */
+/**
+ * Ticks of one day, newest first, 50 to a page with صفحه قبل / صفحه بعد. The endpoint is cursor-only
+ * (docs/07) — a page is asked for with the cursor the page before it returned — so `cursors[i]`
+ * remembers how to reach page `i`, and «قبلی» goes back to a real page instead of scrolling through
+ * everything appended so far. Reading backwards is `order=desc`: page 1 is the close of the session,
+ * so the trades a reader cares about come first and «بعد» walks into the morning. Only the current
+ * page is in the DOM (docs/08). The page number is a position, not a slice of a known total: counting
+ * `Tick` to print «از ۵» is exactly what the rule forbids, so the last page says so when it arrives.
+ */
 export function TickTable({
   instrumentId,
   day,
@@ -52,90 +62,101 @@ export function TickTable({
   instrumentId: number;
   day: string;
 }) {
-  const [rows, setRows] = useState<Tick[] | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [current, setCurrent] = useState<Page | null>(null);
   const [failed, setFailed] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-
-  const load = useCallback(
-    async (after: string | null, append: boolean) => {
-      const query = new URLSearchParams({ date: day, limit: String(PAGE) });
-      if (after) query.set("cursor", after);
-      const response = await fetch(
-        `/api/instruments/${instrumentId}/ticks?${query.toString()}`,
-      );
-      if (!response.ok) throw new Error(String(response.status));
-      const body = (await response.json()) as {
-        rows: Tick[];
-        nextCursor: string | null;
-      };
-      setRows((current) =>
-        append ? [...(current ?? []), ...body.rows] : body.rows,
-      );
-      setCursor(body.nextCursor);
-    },
-    [day, instrumentId],
-  );
+  const [retry, setRetry] = useState(0);
+  const cursors = useRef<(string | null)[]>([null]);
+  const top = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setRows(null);
-    setFailed(false);
-    setCursor(null);
-    load(null, false).catch(() => {
-      if (!cancelled) setFailed(true);
+    const query = new URLSearchParams({
+      date: day,
+      limit: String(PAGE),
+      order: "desc",
     });
+    const cursor = cursors.current[page];
+    if (cursor) query.set("cursor", cursor);
+    setCurrent(null);
+    setFailed(false);
+    fetch(`/api/instruments/${instrumentId}/ticks?${query.toString()}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return (await response.json()) as Page;
+      })
+      .then((body) => {
+        if (cancelled) return;
+        cursors.current[page + 1] = body.nextCursor;
+        setCurrent(body);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [day, instrumentId, page, retry]);
+
+  // Every page is the same height, so without this the viewport stays parked at the bottom of the
+  // table it just replaced. Only past the first page: on load the reader has not scrolled yet.
+  useEffect(() => {
+    if (page > 0 && current) top.current?.scrollIntoView({ block: "start" });
+  }, [current, page]);
 
   if (failed) {
     return (
       <ErrorState
         message={fa.loadError}
         action={
-          <Button
-            type="button"
-            onClick={() => load(null, false).catch(() => setFailed(true))}
-          >
+          <Button type="button" onClick={() => setRetry((n) => n + 1)}>
             {fa.retry}
           </Button>
         }
       />
     );
   }
-  if (rows === null) return <TableSkeleton rows={6} columns={4} />;
-  if (rows.length === 0) return <EmptyState title={fa.emptyDay} />;
+  if (current === null) return <TableSkeleton rows={6} columns={4} />;
+  if (current.rows.length === 0) return <EmptyState title={fa.emptyDay} />;
 
   return (
-    <div className="space-y-3">
+    <div ref={top} className="space-y-3">
       <DataTable
         caption={fa.contract.ticksTitle}
         columns={columns}
-        rows={rows}
+        rows={current.rows}
       />
-      {cursor ? (
+      <nav
+        aria-label={fa.contract.tickPager}
+        className="text-text-muted flex flex-wrap items-center gap-x-4 gap-y-2 text-sm leading-[22px]"
+      >
         <Button
           type="button"
           variant="secondary"
-          disabled={loadingMore}
-          onClick={async () => {
-            setLoadingMore(true);
-            try {
-              await load(cursor, true);
-            } catch {
-              setFailed(true);
-            } finally {
-              setLoadingMore(false);
-            }
-          }}
+          disabled={page === 0}
+          onClick={() => setPage((n) => n - 1)}
         >
-          {loadingMore ? fa.loading : fa.contract.loadMore}
+          {fa.instruments.previous}
         </Button>
-      ) : (
+        <span className="tabular-nums" role="status">
+          {fa.instruments.page} {formatNumber(page + 1)}
+          <span className="mx-2">·</span>
+          {formatNumber(current.rows.length)} {fa.contract.ticksOnPage}
+          <span className="mx-2">·</span>
+          {fa.contract.ticksNewestFirst}
+        </span>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!current.nextCursor}
+          onClick={() => setPage((n) => n + 1)}
+        >
+          {fa.instruments.next}
+        </Button>
+      </nav>
+      {current.nextCursor || page === 0 ? null : (
         <p className="text-text-muted text-xs leading-[18px]">
-          {fa.contract.allLoaded}
+          {fa.contract.lastPage}
         </p>
       )}
     </div>

@@ -30,7 +30,7 @@ course a documented API.
 | `GET /api/instruments/{id}`            | none                                                                                                                     | one instrument with first/last trade day, tick-day count                                                                                                                 |
 | `GET /api/instruments/{id}/daily`      | `from`, `to`                                                                                                             | daily bars                                                                                                                                                               |
 | `GET /api/instruments/{id}/days`       | none                                                                                                                     | list of days that have ticks (for the day picker)                                                                                                                        |
-| `GET /api/instruments/{id}/ticks`      | `date` (required), `cursor`, `limit`                                                                                     | ticks of that day, ascending, with `nextCursor`                                                                                                                          |
+| `GET /api/instruments/{id}/ticks`      | `date` (required), `cursor`, `limit`, `order` (`asc` default, `desc`)                                                    | ticks of that day in the requested order, with `nextCursor`                                                                                                              |
 | `GET /api/instruments/{id}/candles`    | `tf` (M1/M5/M15/H1), `from`, `to`                                                                                        | candles                                                                                                                                                                  |
 | `GET /api/instruments/{id}/last-price` | `at` (ISO timestamp)                                                                                                     | last traded tick at or before `at`                                                                                                                                       |
 | `GET /api/chain`                       | `underlying`, `expiry`, `at` (ISO timestamp)                                                                             | option chain: per strike, last Call and Put premium as of `at`                                                                                                           |
@@ -130,6 +130,8 @@ null`. Without a range the endpoint keeps the newest-`days` behaviour for script
   are `{ error, details }` and a 500 never carries the driver message.
 - `date` is required for ticks, `limit` is capped at 5,000, cursors are opaque base64url of
   `(ts, instrumentId, seq)`, and `insCode` lookups happen through `GET /api/instruments?insCode=`.
+  `order=desc` reads the day backwards from its last trade — the same PK range scan, with the cursor
+  then meaning "older than this" — and the response echoes `order` so a client cannot misread a page.
 - `isSameOrigin` accepts any loopback alias at the same port: Next reports the dev request URL as
   `localhost` while a page opened through `http://127.0.0.1:3000` sends that as its `Origin`, and
   refusing that broke the write buttons for anyone using the IP.

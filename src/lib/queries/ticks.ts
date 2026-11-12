@@ -1,5 +1,7 @@
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import type { TickCursor } from "./cursor";
+
+export type TickOrder = "asc" | "desc";
 
 export type TickPageRow = {
   instrumentId: number;
@@ -21,8 +23,11 @@ function cursorFor(row: TickPageRow): TickCursor {
 }
 
 /**
- * One page of a contract's ticks for a day, ascending. `(ts, seq)` is the primary key, so the
- * scan is an index range and the cursor is exact — no offset pagination over millions of rows.
+ * One page of a contract's ticks for a day. `(ts, seq)` is the primary key, so the scan is an index
+ * range in either direction and the cursor is exact — no offset pagination over millions of rows.
+ * `desc` reads the day backwards from its last trade, which is what the contract page wants: the
+ * interesting ticks are the recent ones, and page 1 should not require scrolling through the whole
+ * session to reach them. The cursor then means "everything older than this", in the same tuple order.
  */
 export async function pageTicks(
   prisma: PrismaClient,
@@ -32,8 +37,10 @@ export async function pageTicks(
     to: Date;
     limit: number;
     cursor?: TickCursor | null;
+    order?: TickOrder;
   },
 ): Promise<TickPage> {
+  const desc = (opts.order ?? "asc") === "desc";
   const rows = await prisma.$queryRaw<TickPageRow[]>`
     SELECT "instrumentId", ts, seq, price, volume, "tranNo"
     FROM "Tick"
@@ -41,8 +48,10 @@ export async function pageTicks(
       AND ts >= ${opts.from}::timestamptz
       AND ts < ${opts.to}::timestamptz
       AND (${opts.cursor?.ts ?? null}::timestamptz IS NULL
-           OR (ts, seq) > (${opts.cursor?.ts ?? null}::timestamptz, ${opts.cursor?.seq ?? 0}::int))
-    ORDER BY ts, seq
+           OR (ts, seq) ${desc ? Prisma.sql`<` : Prisma.sql`>`}
+              (${opts.cursor?.ts ?? null}::timestamptz, ${opts.cursor?.seq ?? 0}::int))
+    ORDER BY ts ${desc ? Prisma.sql`DESC` : Prisma.sql`ASC`},
+             seq ${desc ? Prisma.sql`DESC` : Prisma.sql`ASC`}
     LIMIT ${opts.limit + 1}
   `;
   const hasMore = rows.length > opts.limit;
