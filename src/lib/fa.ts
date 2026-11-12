@@ -247,6 +247,23 @@ export const fa = {
       duplicate: "تکراری",
       canceled: "لغو شده",
     },
+    /**
+     * Sentences for the remarks the cleaner stores in `QualityReport.notes`. The cleaner writes them
+     * in English (docs/06) and the crawler package cannot import this file, so `qualityNoteFa.ts`
+     * matches its text and fills `{n}` here. A note that matches no template — a raw parser
+     * exception, mostly — is shown as written.
+     */
+    noteTemplates: {
+      canceled:
+        "{n} معاملهٔ لغوشده کنار گذاشته شد؛ شمارش معامله در بار روزانهٔ سایت هم آن‌ها را ندارد",
+      outsideSession:
+        "{n} تیک بیرون از بازهٔ ۰۹:۰۰ تا ۱۲:۳۰ بود (کرانه‌های بازهٔ معاملاتی راستی‌آزمایی نشده)",
+      duplicates:
+        "{n} تیک ممکن است تکراری باشد (فایل خام شمارهٔ معامله نداشت، پس قطعی نیست)",
+      noDailyRow: "بار روزانه‌ای نبود که شمار تیک‌ها با آن مقایسه شود",
+      noRawFile: "بار روزانه معامله دارد ولی فایل خام تیک دریافت نشده است",
+      rawFileMissing: "فایل خام این روز پیدا نشد",
+    },
     gaps: "بدترین شکاف‌ها",
     gapsHint:
       "«عدم تطابق» یعنی شمار تیک‌های پاک‌شده با «تعداد معامله» در بار روزانهٔ سایت برابر نیست. سایت معاملات لغوشده را در شمارش روزانه نمی‌آورد و ما هم آن‌ها را کنار می‌گذاریم؛ پس اگر تیک صفر باشد و بار روزانه معامله داشته باشد، سایت برای آن روز فایل خالی برگردانده است و خزش دوباره سراغش می‌رود.",

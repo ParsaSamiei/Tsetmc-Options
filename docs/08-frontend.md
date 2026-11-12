@@ -243,6 +243,14 @@ Keep it — the lightweight-charts license asks for attribution.
 - **Server validation messages are Persian on this one endpoint.** The form prints `details[0]`
   verbatim, so `enqueueBody` answers with «تا تاریخ نباید پیش از از تاریخ باشد»; other schemas keep their
   English developer messages, and the form ignores `error` entirely so a 403 can never leak Latin text.
+- **Quality notes are translated when read, not when written.** `QualityReport.notes` keeps the
+  cleaner's English sentences, because the same column feeds the crawler CLI and the Markdown gap
+  export. `src/lib/qualityNoteFa.ts` matches each known template and returns the Persian sentence from
+  `fa.quality.noteTemplates`, with the count interpolated through `formatNumber` so it lands after the
+  word it counts — a leading ASCII digit in an RTL paragraph gets reordered into «2 معامله» otherwise.
+  The contract page puts the result in a `<bdi>`. A note that matches no template is a raw parser or
+  HTTP exception message and stays exactly as stored: inventing a translation would hide why the day
+  failed.
 
 Lighthouse 12 (production standalone build, `/` and `/instruments/533`): desktop 100/100, LCP
 0.54–0.60 s, CLS 0–0.012; mobile 96/95 with LCP 2.78–2.92 s. Mobile LCP is the only target missed;

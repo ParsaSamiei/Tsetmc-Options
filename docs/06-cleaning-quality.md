@@ -90,6 +90,8 @@ the cleaner is the normal way to change a validation rule; `--dry-run` reports w
   written by `encodeQualityNotes()`. Readers must also accept a plain sentence, because `MISSING_RAW`
   rows are written from SQL. Storing the per-reason counts is what lets `quality` report the
   breakdown the course asks for without re-reading the raw files.
+  The sentences themselves stay English in the column — the CLI and the exports read it too — and the
+  web page translates the known templates at render time (`src/lib/qualityNoteFa.ts`, `08`).
 - A raw body that will not parse keeps its file (raw is sacred) and is reported `PARSE_ERROR`; a day
   with ticks but no `DailyBar` row is `NO_DAILY`, never an assumed match.
 - A day with raw tick files but no `QualityReport` rows is _dirty_: a worker stopped between its last

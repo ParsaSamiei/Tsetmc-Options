@@ -12,6 +12,7 @@ import { TickTable } from "@/components/TickTable";
 import { LastPriceWidget } from "@/components/LastPriceWidget";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
+import { noteFa } from "@/lib/qualityNoteFa";
 import { formatJalali, formatNumber } from "@/lib/time";
 import {
   dailyBars,
@@ -190,7 +191,11 @@ async function DayQuality({ id, day }: { id: number; day: string }) {
       ) : null}
       {row.notes.map((note) => (
         <p key={note} className="text-text-muted text-xs leading-[18px]">
-          {note}
+          {
+            // `noteFa` knows the cleaner's sentences; anything else is a raw parser message and
+            // `bdi` keeps its own direction, so an English lead-in cannot reorder on this RTL page.
+            <bdi>{noteFa(note)}</bdi>
+          }
         </p>
       ))}
     </div>

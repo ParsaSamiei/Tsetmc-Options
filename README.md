@@ -172,7 +172,7 @@ and `/api/stream` returning real seeded rows. Procedure and results: `docs/10-lo
 npm run typecheck && npm run lint && npx prettier --check src && npm run test && npm run build
 ```
 
-174 tests in 28 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
+179 tests in 29 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
 
 ## Links
 
