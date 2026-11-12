@@ -15,6 +15,32 @@ No cookies. Responses are JSON objects with one camelCase key. The crawler must 
 
 **JavaScript hazard:** `GetInstrmentsHistoryInDay` emits `insCode` as a JSON **number**. Some values are 17 digits, above `Number.MAX_SAFE_INTEGER`. `JSON.parse` rounds them. Quote those fields as strings before parsing (`src/lib/tsetmc.ts`). `GetInstrumentInfo` and option-watch already send `insCode` as strings.
 
+## Rate limiting (measured)
+
+**The live ceiling is at least 8 req/s; the crawler runs at 6 req/s (`REQUEST_DELAY_MS=167`) with one step of margin.** The original ~2 req/s cap was raised with explicit owner sign-off on 2026-11-12 after the ramp experiment below. The env floor is 125 ms (8 req/s); do not go below it — above 8 req/s is untested, and a block trips the circuit breaker and stops the whole crawl until a human clears it.
+
+**Ramp experiment, 2026-11-12 ~16:36–16:45 Tehran** (outside market hours, workers paused; 678 HTTP attempts over known-good tick URLs, crawler headers, block classification identical to `classifyHttpBody`, one retry on retryable errors):
+
+| Level                       | Requests | Blocks (403/429/captcha) | Retryable (recovered) | Achieved | Latency p50 |
+| --------------------------- | -------- | ------------------------ | --------------------- | -------- | ----------- |
+| 2 req/s baseline            | 20       | 0                        | 1 timeout             | 2.0/s    | 44 ms       |
+| 3 req/s                     | 30       | 0                        | 2 timeouts            | 3.0/s    | 34 ms       |
+| 4 req/s                     | 30       | 0                        | 0                     | 4.0/s    | 36 ms       |
+| 5 req/s                     | 30       | 0                        | 2 timeouts + 1×500    | 5.1/s    | 67 ms       |
+| 6 req/s                     | 30       | 0                        | 0                     | 6.0/s    | 37 ms       |
+| 8 req/s                     | 30       | 0                        | 0                     | 7.9/s    | 26 ms       |
+| **8 req/s sustained ~60 s** | **480**  | **0**                    | 11 timeouts (2.2%)    | 7.9/s    | 27 ms       |
+| 2 req/s re-check            | 10       | 0                        | 1 timeout             | 2.0/s    | 27 ms       |
+
+No block signal at any level. Latency did not degrade with rate (8 req/s was faster than baseline), and the timeout rate at sustained 8 req/s (2.2%) was _below_ the 2 req/s baseline and the historical crawl (3.8%) — the stalls are random server flakes, not load-related. Raw bodies: `/tmp/tsetmc-rate-probe/` (diagnostic, not the crawl store).
+
+**Historical evidence at the old 2 req/s** (`data/logs/crawl.jsonl`, 2026-10-27 → 10-31, 13,184 real HTTP attempts): zero 403/429/captcha, 505 retryable errors (3.8%) clustered in server-incident windows, all recovered on backoff, 0 jobs FAILED.
+
+Two implementation facts that matter when reading the log:
+
+- `createFetcher` spaces request **starts** ≥`REQUEST_DELAY_MS` apart. After a slow response the next request goes out immediately, so completion timestamps can be closer together while the server still sees the configured rate. There is no catch-up bursting.
+- The real rate risk is **two workers at once** (host `npm run dev` worker + Docker `crawler` service): each is a separate client, so together they double the configured rate (12 req/s at the default). Run exactly one (see `05-crawler.md`).
+
 ## Endpoint index
 
 | Purpose                                | URL                                                               | Status                                                             | Unwrap key                                |

@@ -36,8 +36,8 @@ export function tickJobsFromBars(
     );
 }
 
-/** 2 req/s → 7,200/hour. Laptop estimate from the roadmap: ~12 running hours/day. */
-export function crawlEta(jobCount: number, reqPerSec = 2, hoursPerDay = 12) {
+/** 6 req/s → 21,600/hour (REQUEST_DELAY_MS=167). Laptop estimate: ~12 running hours/day. */
+export function crawlEta(jobCount: number, reqPerSec = 6, hoursPerDay = 12) {
   const seconds = jobCount / reqPerSec;
   const hours = seconds / 3600;
   return {

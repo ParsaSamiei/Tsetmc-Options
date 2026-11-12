@@ -22,6 +22,7 @@ type Preview = {
   total: number;
   eta: {
     jobCount: number;
+    reqPerSec: number;
     hours: number;
     daysAtHoursPerDay: number;
     hoursPerDay: number;
@@ -47,7 +48,10 @@ function etaLabel(preview: Preview): string {
   if (preview.total === 0) return "—";
   // `crawlEta` rounds to one decimal, so a short range reports 0 hours rather than minutes.
   if (hours < 1) {
-    const minutes = Math.max(1, Math.round(jobCount / 120));
+    const minutes = Math.max(
+      1,
+      Math.round(jobCount / (preview.eta.reqPerSec * 60)),
+    );
     // A handful of jobs is not worth a fake-precise minute count.
     return jobCount <= 20
       ? fa.crawl.enqueueUnderHour

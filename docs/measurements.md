@@ -132,18 +132,43 @@ one above:
 | RawFile       | 7,702     | 2.1 MB |
 | Instrument    | 1,365     | 484 kB |
 
+## Rate-ceiling experiment (2026-11-12)
+
+Authorized by the owner (chat, 2026-11-12) to raise the original ~2 req/s cap, with a hard ceiling
+of 8 req/s for the test. Sequential GETs of known-good tick URLs from the crawler log, crawler
+headers, outside the Tehran market window, both workers paused. Block classification identical to
+`src/lib/guards.ts`; retryable errors got one retry after 1 s. 678 HTTP attempts total.
+
+| Level                     | Requests | Blocks | Retryable (all recovered) | Achieved | Latency p50 |
+| ------------------------- | -------- | ------ | ------------------------- | -------- | ----------- |
+| 2 req/s baseline          | 20       | 0      | 1 timeout                 | 2.0/s    | 44 ms       |
+| 3 req/s                   | 30       | 0      | 2 timeouts                | 3.0/s    | 34 ms       |
+| 4 req/s                   | 30       | 0      | 0                         | 4.0/s    | 36 ms       |
+| 5 req/s                   | 30       | 0      | 2 timeouts + 1×500        | 5.1/s    | 67 ms       |
+| 6 req/s                   | 30       | 0      | 0                         | 6.0/s    | 37 ms       |
+| 8 req/s                   | 30       | 0      | 0                         | 7.9/s    | 26 ms       |
+| 8 req/s sustained (~60 s) | 480      | 0      | 11 timeouts (2.2%)        | 7.9/s    | 27 ms       |
+| 2 req/s re-check          | 10       | 0      | 1 timeout                 | 2.0/s    | 27 ms       |
+
+Result: **zero 403/429/captcha at every level up to 8 req/s**, including a 60-second sustained run.
+Latency did not rise with rate, and the sustained-8 req/s timeout rate (2.2%) was below the 2 req/s
+baseline — the stalls are random server flakes, not rate limiting. The true ceiling may be higher
+but was not tested (owner cap). Decision: default `REQUEST_DELAY_MS=167` (6 req/s, one step of
+margin below the tested ceiling), env floor 125 ms (8 req/s). Raw bodies kept in
+`/tmp/tsetmc-rate-probe/` (diagnostic only). Full write-up in `api-findings.md` "Rate limiting".
+
 ## Capacity extrapolation for one Jalali year
 
 The first column was computed from the 20-request slice of 2026-10-27; the second replaces it with
 the 5,855 files of the ten-day backfill. The revised numbers are the ones to quote.
 
-| Quantity                    | First estimate, 20 requests               | Revised, 5,855 files                        |
-| --------------------------- | ----------------------------------------- | ------------------------------------------- |
-| Tick requests for 1404      | about 226,000 (905 contracts × ~250 days) | about 341,000 (1,365 contracts × ~250 days) |
-| Running time at 120 req/min | about 29 hours at 128.7 requests/min      | about 47 hours                              |
-| Raw storage, gzipped        | about 146 MB                              | about 1.2 GB                                |
-| Raw storage, uncompressed   | about 2.3 GB                              | about 34 GB                                 |
-| Tick rows in Postgres       | not measured                              | about 74 million, about 14 GB               |
+| Quantity                              | First estimate, 20 requests               | Revised, 5,855 files                          |
+| ------------------------------------- | ----------------------------------------- | --------------------------------------------- |
+| Tick requests for 1404                | about 226,000 (905 contracts × ~250 days) | about 341,000 (1,365 contracts × ~250 days)   |
+| Running time at 360 req/min (6 req/s) | about 10.5 hours                          | about 16 hours (was ~47 h at the old 2 req/s) |
+| Raw storage, gzipped                  | about 146 MB                              | about 1.2 GB                                  |
+| Raw storage, uncompressed             | about 2.3 GB                              | about 34 GB                                   |
+| Tick rows in Postgres                 | not measured                              | about 74 million, about 14 GB                 |
 
 Caveats: the tick average is 3,576 bytes gzipped and 98,746 bytes uncompressed per contract-day,
 but it mixes 19-byte files for contract-days the site answers with an empty `tradeHistory` and busy

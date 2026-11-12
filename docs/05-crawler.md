@@ -10,8 +10,9 @@ day D"), (2) sends one HTTP request, (3) saves the response to disk exactly as r
 the work done or failed, and (5) waits a bit before the next one. The queue lives in Postgres so
 progress survives crashes, laptop sleep and restarts.
 
-Scale check from the course: ~500,000 requests at 2 req/s ≈ 3 days of continuous running. Since we
-avoid 09:00–12:30 Tehran, roughly 85% of each day is usable.
+Scale check from the course: ~500,000 requests at 6 req/s ≈ 23 hours of continuous running. Since we
+avoid 09:00–12:30 Tehran, roughly 85% of each day is usable (~27 hours wall clock). The rate ceiling
+was measured live on 2026-11-12: 8 req/s sustained with zero blocks (`api-findings.md`).
 
 ## Stages (CLI commands)
 
@@ -149,7 +150,8 @@ RETURNING *;
 ## Rate limiting and backoff
 
 - **Sequential** by default (concurrency 1). Delay between requests `REQUEST_DELAY_MS` (default
-  500 ms; never below that). This gives ≤2 requests/second including response time.
+  167 ms = 6 req/s; floor 125 ms = the measured 8 req/s ceiling, never below that). This gives
+  ≤6 requests/second including response time at the default.
 - Request timeout 20 s.
 - Backoff on retryable errors (timeouts, 5xx, network errors): 2 s, 4 s, 8 s, … capped at 5 min,
   plus small random jitter.

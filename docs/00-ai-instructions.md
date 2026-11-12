@@ -54,10 +54,13 @@ browse it.
 2. **Raw responses are sacred.** Save every HTTP response body **unchanged** (gzip) before doing
    anything with it. Every derived table (ticks, candles, quality) must be rebuildable from the raw
    files without touching the network.
-3. **Be polite to TSETMC.** At most ~2 requests/second, sequential by default, pause between
-   requests, exponential backoff on errors. Heavy crawling only **outside 09:00–12:30 Asia/Tehran**.
-   If the site blocks us (HTTP 403/429, captcha page, HTML instead of JSON): **stop and tell the
-   human** (who informs the course mentor). Never use proxies, IP rotation, or any block bypass.
+3. **Be polite to TSETMC.** At most **8 requests/second** (the measured live ceiling, 2026-11-12;
+   the owner signed off raising the original ~2 req/s cap — see `docs/api-findings.md` "Rate
+   limiting"). The default is 6 req/s (`REQUEST_DELAY_MS=167`), one step below the ceiling; the
+   env floor is 125 ms. Sequential by default, pause between requests, exponential backoff on
+   errors. Heavy crawling only **outside 09:00–12:30 Asia/Tehran**. If the site blocks us
+   (HTTP 403/429, captcha page, HTML instead of JSON): **stop and tell the human** (who informs
+   the course mentor). Never use proxies, IP rotation, or any block bypass.
 4. **Never guess** API endpoints, field names, or field meanings. Verify against a real response
    saved into `fixtures/`. If you cannot verify, say so and ask. See `02-tsetmc-api.md`.
 5. **Honest data.** Gaps, mismatches and failures are recorded and reported, never hidden or

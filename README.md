@@ -16,7 +16,7 @@ TSETMC  →  crawler (Node)  →  data/raw gzip files
 
 Roadmap Steps 1–7, 9 and 10 are done: registry + daily history + job planner (3), queue and tick worker (4), cleaner and quality report (5), candle builder (6), and the Persian RTL web app with charts, chain, contract, crawl control and quality pages (7). Reproducibility from a clean clone was verified in an isolated database (9/10). Step 11's demo script, architecture diagram and report outline are drafted in `docs/13-demo-and-report.md`; the spoken rehearsal is the human's.
 
-The follow-ups asked for once the app ran locally are in place: jobs are queued from `/crawl`, the worker runs unscheduled, «پوشش داده» shows which days are harvested, the contract chart has a «روزانه» view of the full daily history up to the selected day, and the instruments and crawl date fields are Persian pickers. `docs/11-roadmap.md` records each change.
+The follow-ups asked for once the app ran locally are in place: jobs are queued from `/crawl`, the worker runs unscheduled, «پوشش داده» shows which days are harvested, the overview opens with the last crawled day, the contract chart has a «روزانه» view of the full daily history up to the selected day, and the instruments and crawl date fields are Persian pickers. `docs/11-roadmap.md` records each change.
 
 Step 8 — the real 1404 crawl slice — is **not run**: it needs the human's go-ahead on the disk gate. `docs/measurements.md` has the measured bytes/tick and the extrapolation for the full crawl.
 
@@ -83,8 +83,8 @@ Long runs on a MacBook: `caffeinate -i npm run crawler -- work`. The worker idle
 
 `CRAWL_SCHEDULE` may be left empty, which drops the time-window rule entirely and lets the worker
 run whenever it is told to. That is the setting on this machine: the human starts and stops the crawl
-by hand. The Tehran market-hours blackout and the 500 ms floor between requests are not configurable
-off — they come from `docs/00-ai-instructions.md`.
+by hand. The Tehran market-hours blackout and the 125 ms floor between requests (8 req/s, the
+measured ceiling) are not configurable off — they come from `docs/00-ai-instructions.md`.
 
 ### Driving the crawl from the web app
 
@@ -172,7 +172,7 @@ and `/api/stream` returning real seeded rows. Procedure and results: `docs/10-lo
 npm run typecheck && npm run lint && npx prettier --check src && npm run test && npm run build
 ```
 
-169 tests in 27 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
+174 tests in 28 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
 
 ## Links
 

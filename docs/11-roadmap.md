@@ -32,7 +32,7 @@ Two changes the human asked for once the app was running on their own machine:
   process remains the only thing that fetches.
 - **`CRAWL_SCHEDULE` left empty.** The overnight-window rule was dropped at the human's explicit
   request, because they start and stop the crawl themselves. `docs/00` guards that are not configuration
-  switches — the Tehran 09:00–12:30 market-hours blackout and the 500 ms floor between requests — were
+  switches — the Tehran 09:00–12:30 market-hours blackout and the 125 ms floor between requests — were
   kept, and `--ignore-market-hours` is still absent from the UI.
 
 ## Step 0 — Scaffold (1 day)

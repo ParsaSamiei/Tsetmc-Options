@@ -72,7 +72,7 @@ export type Snapshot = {
 };
 
 /**
- * ETA uses the observed rate, not the 2 req/s ceiling: sleep, market-hours and backoff
+ * ETA uses the observed rate, not the configured ceiling: sleep, market-hours and backoff
  * all make the real rate lower than the theoretical one.
  */
 export function snapshot(

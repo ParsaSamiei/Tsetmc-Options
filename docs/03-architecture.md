@@ -4,7 +4,7 @@
 
 ```
  TSETMC (remote)
-      │  HTTPS, ≤2 req/s, sequential
+      │  HTTPS, ≤8 req/s (default 6), sequential
       ▼
  ┌──────────────┐   discover / daily / ticks jobs   ┌───────────────┐
  │  crawler CLI │ ────────────────────────────────▶ │  PostgreSQL   │
@@ -85,7 +85,7 @@ imports so both sides can use it.
 | ORM              | Prisma                                                          | known; used by web and crawler; migrations                                                   |
 | DB               | PostgreSQL in Docker                                            | required by course Docker setup; handles tens of millions of rows                            |
 | Bulk tick insert | `pg` + `pg-copy-streams` (`COPY`)                               | Prisma `createMany` is too slow for tens of millions of rows; use Prisma for everything else |
-| Crawler language | TypeScript/Node 22+, built-in `fetch`                           | I/O-bound at 2 req/s, so Python gives no speed gain; one language, shared schema             |
+| Crawler language | TypeScript/Node 22+, built-in `fetch`                           | I/O-bound at 6 req/s, so Python gives no speed gain; one language, shared schema             |
 | Validation       | `zod`                                                           | env vars, API query params, and raw-response shape checks                                    |
 | Tests            | Vitest                                                          | fast, TS-native                                                                              |
 | Charts           | `lightweight-charts` (candles/ticks), `recharts` (quality bars) | canvas charts handle many points; keep dependency count small                                |

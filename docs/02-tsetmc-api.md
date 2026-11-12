@@ -110,8 +110,9 @@ Rules:
 
 - Send a normal browser-like `User-Agent`, `Accept: application/json`, `Accept-Language`, and a
   `Referer` that matches the site. Do not fake cookies or sessions.
-- ~2 requests/second max, sequential, with a configurable pause. Heavy crawling outside
-  09:00–12:30 Asia/Tehran. See `05-crawler.md`.
+- **8 requests/second max** (measured live ceiling, 2026-11-12; owner sign-off raised the original
+  ~2 req/s cap), default 6 req/s (`REQUEST_DELAY_MS=167`), sequential, with a configurable pause.
+  Heavy crawling outside 09:00–12:30 Asia/Tehran. See `05-crawler.md` and `api-findings.md`.
 - If a response is not JSON (HTML, captcha) or the status is 403/429: stop (circuit breaker).
 - Log every non-200 and every unexpected shape.
 

@@ -8,7 +8,10 @@ const envSchema = z.object({
   RAW_DATA_DIR: z.string().default("./data/raw"),
   MIN_FREE_DISK_GB: z.coerce.number().positive().default(10),
   TSETMC_BASE_URL: z.string().default("https://cdn.tsetmc.com"),
-  REQUEST_DELAY_MS: z.coerce.number().int().min(500).default(500),
+  // Rate ceiling measured live on 2026-11-12 (owner sign-off to raise the old 500 ms floor):
+  // 8 req/s sustained for 60 s with zero 403/429/captcha — see docs/api-findings.md.
+  // Floor 125 ms = that tested 8 req/s ceiling; default 167 ms = 6 req/s, one step below it.
+  REQUEST_DELAY_MS: z.coerce.number().int().min(125).default(167),
   REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
   MAX_ATTEMPTS: z.coerce.number().int().positive().default(6),
   CRAWL_START_DATE: z.string().default("2023-03-21"),

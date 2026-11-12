@@ -1,12 +1,18 @@
 import type { JobKind, JobStatus, PrismaClient } from "@prisma/client";
 import { backoffMs } from "@/lib/backoff";
 import { eachYyyymmdd, formatYyyymmdd, yyyymmddToUtcDate } from "@/lib/dates";
+import { env } from "@/lib/env";
 import {
   crawlEta,
   dailyJobKey,
   ticksJobKey,
   type PlannedTickJob,
 } from "@/lib/plan";
+
+/** ETA rate follows the configured request delay, not a hard-coded ceiling. */
+function configuredReqPerSec(): number {
+  return 1000 / env().REQUEST_DELAY_MS;
+}
 
 export function discoverJobKey(yyyymmdd: string): string {
   return `DISCOVER_DAY:${yyyymmdd}`;
@@ -196,7 +202,7 @@ export async function planTickJobs(
   return {
     planned: jobs.length,
     enqueued,
-    eta: crawlEta(jobs.length),
+    eta: crawlEta(jobs.length, configuredReqPerSec()),
     sample: jobs.slice(0, 8),
   };
 }
@@ -297,7 +303,12 @@ export async function enqueueRange(
   }
 
   const total = counts.DISCOVER_DAY + counts.DAILY_HISTORY + counts.TICKS;
-  return { counts, total, eta: crawlEta(total), refreshed };
+  return {
+    counts,
+    total,
+    eta: crawlEta(total, configuredReqPerSec()),
+    refreshed,
+  };
 }
 
 /**

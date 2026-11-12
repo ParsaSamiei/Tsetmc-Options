@@ -76,7 +76,7 @@ lives in `src/lib`, the crawler imports it via `@/lib/*`, and nothing under `src
 3. **Architecture** (1 p) — the diagram above plus the two storage roles: gzip raw as source of truth,
    Postgres as a rebuildable derivative (except the registry and the job queue).
 4. **Crawler** (1.25 p) — queue/backoff/circuit breaker, the four guards (disk ≥ 10 GB, Tehran market
-   hours, local schedule windows, polite 2 req/s), resume after sleep, and the human-approval rule on a
+   hours, local schedule windows, polite 6 req/s default / 8 req/s measured ceiling), resume after sleep, and the human-approval rule on a
    block. Include the measured rate table.
 5. **Cleaning and quality** (1.25 p) — validation rules, `COPY` bulk load, duplicate rejection, the
    `QualityReport` flags and what each means, and the honest 233 `MISSING_RAW` days.
@@ -129,7 +129,7 @@ The exam may ask you to open any file and say what it is for. These are the answ
 - **"How do you know the endpoint contract is right?"** Because saved responses are in `fixtures/` and
   every parser test runs against those bytes. Undocumented fields are marked as such in
   `api-findings.md`.
-- **"What about rate limiting or being blocked?"** 2 req/s floor, market-hours blackout, a circuit
+- **"What about rate limiting or being blocked?"** 125 ms floor (8 req/s measured ceiling, 6 default), market-hours blackout, a circuit
   breaker that trips into `BLOCKED`, and a rule that a block stops the crawl and gets reported instead
   of being routed around with proxies.
 - **"Can the web page start a crawl?"** It can queue jobs and ask for `RUNNING`, but it cannot fetch:

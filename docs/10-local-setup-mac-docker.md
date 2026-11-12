@@ -125,7 +125,7 @@ Then press **شروع خزش** on the `/crawl` page, or launch with `--autostart
 worker idles outside `CRAWL_SCHEDULE` windows and during the Tehran 09:00–12:30 window, so it can
 stay running all the time while only crawling when allowed. On this machine `CRAWL_SCHEDULE` is empty
 — the windows were dropped because a human presses the buttons — so only the market-hours blackout and
-the 500 ms floor hold the worker back.
+the 125 ms floor (8 req/s) hold the worker back.
 
 The queue itself no longer needs the CLI: `/crawl` → **افزودن کار به صف** takes a date range and the job
 kinds, previews the counts and the ETA, then writes the rows. Nothing is fetched until a worker is

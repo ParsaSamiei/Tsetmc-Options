@@ -73,7 +73,7 @@ services:
       # A container has no `.env`, so without this line the worker silently uses `src/lib/env.ts`'s
       # overnight default. `-` not `:-`: an explicitly empty CRAWL_SCHEDULE must stay empty.
       CRAWL_SCHEDULE: ${CRAWL_SCHEDULE-22:00-07:00,13:00-18:00}
-      REQUEST_DELAY_MS: ${REQUEST_DELAY_MS-500}
+      REQUEST_DELAY_MS: ${REQUEST_DELAY_MS-167}
       MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB-10}
       CRAWL_START_DATE: ${CRAWL_START_DATE-2023-03-21}
       # The web app measures rate and ETA from `CRAWL_LOG_DIR/crawl.jsonl`, so the worker must write

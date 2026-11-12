@@ -44,8 +44,8 @@ describe("tickJobsFromBars", () => {
 });
 
 describe("crawlEta", () => {
-  it("uses 2 req/s and 12-hour laptop days", () => {
-    const eta = crawlEta(7200);
+  it("uses 6 req/s and 12-hour laptop days", () => {
+    const eta = crawlEta(21600);
     expect(eta.hours).toBe(1);
     expect(eta.daysAtHoursPerDay).toBe(0.1);
   });
