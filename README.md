@@ -16,7 +16,7 @@ TSETMC  →  crawler (Node)  →  data/raw gzip files
 
 Roadmap Steps 1–7, 9 and 10 are done: registry + daily history + job planner (3), queue and tick worker (4), cleaner and quality report (5), candle builder (6), and the Persian RTL web app with charts, chain, contract, crawl control and quality pages (7). Reproducibility from a clean clone was verified in an isolated database (9/10). Step 11's demo script, architecture diagram and report outline are drafted in `docs/13-demo-and-report.md`; the spoken rehearsal is the human's.
 
-The follow-ups asked for once the app ran locally are in place: jobs are queued from `/crawl`, the worker runs unscheduled, «پوشش داده» shows which days are harvested, the overview opens with the last crawled day, the contract chart has a «روزانه» view of the full daily history up to the selected day, and the instruments and crawl date fields are Persian pickers. `docs/11-roadmap.md` records each change.
+The follow-ups asked for once the app ran locally are in place: jobs are queued from `/crawl`, the worker runs unscheduled, «پوشش داده» shows which days are harvested, the overview opens with the last crawled day, the contract chart has a «روزانه» view of the full daily history up to the selected day, and the instruments and crawl date fields are Persian pickers. The app also documents itself: `/docs` renders these very `docs/*.md` files in the Persian shell, and `/cookbook` explains all 18 API endpoints with a panel that runs each read request from the page. `docs/11-roadmap.md` records each change.
 
 Step 8 — the real 1404 crawl slice — is **not run**: it needs the human's go-ahead on the disk gate. `docs/measurements.md` has the measured bytes/tick and the extrapolation for the full crawl.
 
@@ -172,11 +172,12 @@ and `/api/stream` returning real seeded rows. Procedure and results: `docs/10-lo
 npm run typecheck && npm run lint && npx prettier --check src && npm run test && npm run build
 ```
 
-179 tests in 29 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
+222 tests in 32 files. The database-backed ones skip when no local Postgres is reachable, so a run without the stack reports the same total with some skipped rather than failing. Tests use a local mock server and throwaway databases only — no TSETMC traffic in tests or CI, per `docs/00-ai-instructions.md`.
 
 ## Links
 
-- Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`; demo script and report outline in `docs/13-demo-and-report.md`)
+- Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`; demo script and report outline in `docs/13-demo-and-report.md`), and the same files inside the app at `/docs`
+- API cookbook: `/cookbook` in the running app — every endpoint, its parameters, its response shape and a try-it panel (`src/lib/cookbook.ts` is the catalogue it is generated from)
 - Code map: `graphify-out/` (committed knowledge graph — `graphify query "<question>"` to explore, `graphify update .` after code changes)
 - GitHub: _add the repository URL_
 - Trello: _add the board URL_
