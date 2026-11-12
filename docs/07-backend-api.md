@@ -19,6 +19,12 @@ course a documented API.
 - Errors: `404` for unknown ids, `500` generic with a logged detail; never leak SQL.
 - Caching: data is mostly static after the crawl; use `Cache-Control: public, max-age=60` for
   read endpoints (except `/api/crawl/status`).
+- Every endpoint here has a page in the UI at `/cookbook/<slug>` — parameter table, response shape and a
+  try-it panel that runs the request against this same origin. `src/lib/cookbook.ts` is the catalogue
+  they are generated from, and `cookbook.test.ts` fails if a route handler under `src/app/api/` has no
+  page there. Reads are runnable in the browser; the two `POST` endpoints are documented with their
+  `curl` only, because the queue form and the Start/Pause buttons on `/crawl` already gate them behind
+  a preview. See `08-frontend.md`, "Cookbook and documents pages".
 
 ## Endpoints
 

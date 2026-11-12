@@ -11,6 +11,8 @@ const links = [
   { href: "/chain", label: fa.nav.chain },
   { href: "/quality", label: fa.nav.quality },
   { href: "/crawl", label: fa.nav.crawl },
+  { href: "/cookbook", label: fa.nav.api },
+  { href: "/docs", label: fa.nav.docs },
 ] as const;
 
 function navClass(active: boolean): string {

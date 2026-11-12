@@ -35,6 +35,16 @@ Two changes the human asked for once the app was running on their own machine:
   switches — the Tehran 09:00–12:30 market-hours blackout and the 125 ms floor between requests — were
   kept, and `--ignore-market-hours` is still absent from the UI.
 
+## Follow-ups after Step 10 (12 Nov 2026)
+
+- **The app documents itself.** `/docs` renders the repository's own `docs/*.md` (a hand-written
+  markdown parser in `src/lib/markdown.ts`, no new dependency, `docs/` copied into the runner image),
+  and `/cookbook` gives every one of the 18 API endpoints a page with a parameter table, the response
+  shape and a try-it panel that runs the request against the same origin. The two write endpoints are
+  shown as `curl` only — the queue form and Start/Pause on `/crawl` keep the preview-and-confirm gate.
+  `cookbook.test.ts` and `docsLibrary.test.ts` fail if a route handler, a parameter or a document
+  loses its page, so the cookbook cannot drift away from the API it describes.
+
 ## Step 0 — Scaffold (1 day)
 
 - Repo, README skeleton (with AI usage disclosure), `.env.example`, `.nvmrc`, ESLint/Prettier/Husky.

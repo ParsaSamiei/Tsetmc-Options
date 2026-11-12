@@ -112,6 +112,8 @@ and widths), so there is no layout shift when data arrives.
 | `/quality`          | data-quality dashboard: Pass/Target/Excellent checks, coverage by underlying and by month, status breakdown, worst-gaps table (links to contracts)                                                                                                                                                                                                                                                                                                                              |
 | `/chain`            | option chain: choose underlying, expiry, day and time; strikes in the middle, Call premium on one side and Put on the other (last traded price as of that time, empty when no trade yet)                                                                                                                                                                                                                                                                                        |
 | `/crawl`            | crawl status and control: worker state, queue counts, rate, ETA, free disk, schedule, recent failures, Start/Pause buttons, a form that queues `DISCOVER_DAY`/`DAILY_HISTORY`/`TICKS` jobs for a date range or the last 5/10/30 traded days (preview first, then confirm), and a month calendar of crawled versus not-crawled trading days (click a day for its counts)                                                                                                         |
+| `/cookbook`         | API cookbook index: the 18 endpoints in five groups, the shared request rules, and six multi-step recipes whose steps link to the endpoint pages                                                                                                                                                                                                                                                                                                                                |
+| `/cookbook/[slug]`  | one endpoint: parameter table (name / meaning / rules), a **try-it panel** that runs the request against this same origin and prints status, time, size and row count, the response shape, notes, the recipes that use it, related endpoints and the documents that explain the numbers                                                                                                                                                                                         |
 | `/docs`             | documents index: every `docs/*.md` of this repository, grouped, with the section count per file                                                                                                                                                                                                                                                                                                                                                                                 |
 | `/docs/[slug]`      | one document, rendered from the file on disk — English original, LTR article inside the RTL shell, table of contents, previous/next, and a note that this is the source text and not a translation                                                                                                                                                                                                                                                                              |
 
@@ -146,11 +148,49 @@ No login, no admin area, no user settings.
   state updates optimistically and rolls back with an error message if the request fails.
 - State and action labels live in `fa.ts`.
 
+### Cookbook and documents pages
+
+Both pages read from the repository, not from a CMS — there is no admin area to keep in sync.
+
+- `/docs` lists and renders the real `docs/*.md` files through `src/lib/docsLibrary.ts` (the file
+  list, groups and Persian titles) and `src/lib/markdown.ts` (a ~350-line parser: headings, lists,
+  tables, fences, quotes, inline code, links). No new dependency: the documents are our own, written
+  to a known shape, and a `docsLibrary.test.ts` case fails if a file appears in `docs/` without a
+  Persian title or a group. The renderer is exercised by `markdown.test.ts`.
+- The markdown source is read at request time (`force-dynamic`), so `docs/` must exist in the runner
+  image. `Dockerfile.web` copies it; if that line is ever dropped the page shows a Persian
+  "documents folder missing" state instead of a stack trace.
+- `/cookbook` is generated from `src/lib/cookbook.ts`, one `EndpointSpec` per route handler.
+  `cookbook.test.ts` walks `src/app/api/**/route.ts` and fails when a handler has no catalogue
+  entry, when a parameter has no Persian label, or when a recipe step cannot carry a required value
+  out of the step before it. Adding an endpoint without a page is therefore a test failure, not a
+  silent gap.
+- **The try-it panel runs reads only.** Every `GET` endpoint has a run button that fetches the same
+  URL the page shows. The two `POST` endpoints (`/api/crawl/control`, `/api/crawl/enqueue`) show the
+  request and its `curl`, never a run button: enqueue can queue hundreds of thousands of jobs and
+  control moves the worker, and the `/crawl` page already does both with a preview and a confirm.
+  A write endpoint is marked `runnable: false` in the catalogue, and a test asserts that flag is
+  exactly `method === "GET"` minus those two.
+- The panel seeds itself from the live API (a contract that has ticks, its busiest day) so the first
+  click returns rows rather than a 404, which also demonstrates the recipe chaining.
+- Persian strings live in `fa.ts` under `cookbook` / `docs`; `cookbook.ts` owns structure and the
+  JSON shapes. Both are `as const`, so an unknown slug or a missing translation is a compile error.
+- An unknown slug (`/docs/nope`, `/cookbook/nope`) shows the Persian not-found page with links back to
+  the real content. Because a `loading.tsx` boundary wraps each subtree, that page arrives as a streamed
+  **200** rather than a 404 — the skeleton rule above is what costs the status code here, and neither
+  page touches the database, so nothing stalls behind it. Removing either `loading.tsx` restores a real
+  404; nothing else about the route changes.
+
 ## Components (keep few, reuse)
 
 `DataTable` (sortable, paginated), `FilterBar`, `StatCard`, `PriceChart` (client component using
 `lightweight-charts`), `DaySelector`, `QualityBadge` (status colors + text, not color alone),
 `EmptyState`, `ErrorState`, `LoadingSkeleton`.
+
+The documentation surface adds three: `Prose` + `InlineCode` (one inline renderer for both halves of
+the app — the Persian UI strings that mention machine tokens and the English documents),
+`MarkdownView` (block renderer for `docs/*.md`, LTR article inside the RTL shell) and `ApiTryIt`
+(the only client island in the cookbook; everything else on those pages is a server component).
 
 ## Data fetching
 
@@ -260,6 +300,13 @@ Keep it — the lightweight-charts license asks for attribution.
   The contract page puts the result in a `<bdi>`. A note that matches no template is a raw parser or
   HTTP exception message and stays exactly as stored: inventing a translation would hide why the day
   failed.
+
+- **Two bidi traps inside a machine token.** `` `ts`/`seq` `` renders as two directional isolates with
+  a bare `/` between them, and the RTL engine claims that neutral separator and reorders it — so
+  `mergeSlashRuns` folds an unwrapped slash into the chip and the token becomes one isolate. The same
+  paragraph then let `YYYY-MM-DD` break mid-token at 768 px, because a hyphen is a legal break
+  opportunity; `InlineCode` is `whitespace-nowrap` now and the URL chip in the try-it panel scrolls
+  instead of wrapping. Both rules are unit-tested (`markdown.test.ts`).
 
 Lighthouse 12 (production standalone build, `/` and `/instruments/533`): desktop 100/100, LCP
 0.54–0.60 s, CLS 0–0.012; mobile 96/95 with LCP 2.78–2.92 s. Mobile LCP is the only target missed;
