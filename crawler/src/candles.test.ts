@@ -1,8 +1,15 @@
-import { afterAll, beforeAll, expect, it, type TestContext } from "vitest";
-import type { PrismaClient } from "@prisma/client";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type TestContext,
+} from "vitest";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { bucketIsTehranAligned } from "@/lib/candles";
 import { tehranLocalToUtc } from "@/lib/time";
-import { buildCandles, dayBounds } from "./candles";
+import { buildCandles, dayBounds, tickFilter } from "./candles";
 import {
   createTestDatabase,
   databaseAvailable,
@@ -205,4 +212,104 @@ it("restricts the rebuild to the requested day and contract", async ({
       where: { timeframe: "M1", instrumentId: other.id },
     }),
   ).toBe(1);
+});
+
+describe("range filters emit only the bounds that are set", () => {
+  const INS = "637801642303122";
+  let id = 0;
+
+  beforeAll(async () => {
+    if (!prisma) return;
+    const instrument = await prisma.instrument.create({
+      data: { insCode: INS, symbol: "ضهرم7056", optionType: "CALL" },
+      select: { id: true },
+    });
+    id = instrument.id;
+    // Two minutes on 2026-10-17 and one on 2026-10-18 (Tehran wall clock).
+    await prisma.tick.createMany({
+      data: [
+        {
+          instrumentId: id,
+          ts: tehranLocalToUtc(2026, 10, 17, 110000),
+          seq: 0,
+          price: 100,
+          volume: 1,
+        },
+        {
+          instrumentId: id,
+          ts: tehranLocalToUtc(2026, 10, 17, 110100),
+          seq: 0,
+          price: 101,
+          volume: 1,
+        },
+        {
+          instrumentId: id,
+          ts: tehranLocalToUtc(2026, 10, 18, 110000),
+          seq: 0,
+          price: 200,
+          volume: 1,
+        },
+      ],
+    });
+  });
+
+  it("honours a lower bound with no upper bound", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const summary = await buildCandles(prisma, {
+      timeframe: "M1",
+      dryRun: false,
+      insCode: INS,
+      from: dayBounds("2026-10-18", "2026-10-18").from,
+    });
+    expect(summary.buckets).toBe(1);
+  });
+
+  it("honours an upper bound with no lower bound", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const summary = await buildCandles(prisma, {
+      timeframe: "M1",
+      dryRun: false,
+      insCode: INS,
+      to: dayBounds("2026-10-17", "2026-10-17").to,
+    });
+    expect(summary.buckets).toBe(2);
+  });
+
+  it("scopes to a contract with no date bounds at all", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const summary = await buildCandles(prisma, {
+      timeframe: "M1",
+      dryRun: false,
+      insCode: INS,
+    });
+    expect(summary.buckets).toBe(3);
+    expect(
+      await prisma.candle.count({
+        where: { timeframe: "M1", instrumentId: id },
+      }),
+    ).toBe(3);
+  });
+
+  it("drives the bounded tick scan from Tick_ts_idx, not a seq scan", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const range = dayBounds("2026-10-17", "2026-10-17");
+    // One connection so SET LOCAL applies to the EXPLAIN; with seq scans disabled a sargable
+    // filter must use the index, while the old NULL-or form could not.
+    const plan = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL enable_seqscan = off");
+      const rows = await tx.$queryRaw<{ "QUERY PLAN": string }[]>(
+        Prisma.sql`EXPLAIN SELECT 1 FROM "Tick" t WHERE ${tickFilter(range)}`,
+      );
+      return rows.map((row) => row["QUERY PLAN"]).join("\n");
+    });
+    expect(plan).toContain("Tick_ts_idx");
+  });
 });

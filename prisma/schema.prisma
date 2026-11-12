@@ -146,6 +146,7 @@ model Tick {
   tranNo       Int?
 
   @@id([instrumentId, ts, seq])
+  @@index([ts])
 }
 
 model QualityReport {

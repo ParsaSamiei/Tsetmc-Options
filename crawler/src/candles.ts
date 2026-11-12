@@ -18,29 +18,43 @@ type CandleRange = { from?: Date; to?: Date; insCode?: string };
  */
 const TEHRAN_ORIGIN = "TIMESTAMPTZ '2000-01-01 00:00:00+03:30'";
 
-function tickFilter(range: CandleRange): Prisma.Sql {
-  return Prisma.sql`
-    (${range.from ?? null}::timestamptz IS NULL OR t.ts >= ${range.from ?? null}::timestamptz)
-    AND (${range.to ?? null}::timestamptz IS NULL OR t.ts < ${range.to ?? null}::timestamptz)
-    AND (${range.insCode ?? null}::text IS NULL OR t."instrumentId" IN (
-      SELECT "id" FROM "Instrument" WHERE "insCode" = ${range.insCode ?? null}::text))
-  `;
+/**
+ * Only emit the bounds that are actually set. The earlier `($1 IS NULL OR ts >= $1)` form is not
+ * sargable: Postgres cannot drive a `Tick_ts_idx` range scan through the OR, so even a one-day
+ * rebuild seq-scanned every tick. Plain comparisons let the planner use the index (docs/06).
+ */
+export function tickFilter(range: CandleRange): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [];
+  if (range.from)
+    conditions.push(Prisma.sql`t.ts >= ${range.from}::timestamptz`);
+  if (range.to) conditions.push(Prisma.sql`t.ts < ${range.to}::timestamptz`);
+  if (range.insCode)
+    conditions.push(
+      Prisma.sql`t."instrumentId" IN (
+        SELECT "id" FROM "Instrument" WHERE "insCode" = ${range.insCode}::text)`,
+    );
+  return conditions.length > 0
+    ? Prisma.join(conditions, " AND ")
+    : Prisma.sql`TRUE`;
 }
 
 function bucketFilter(
   timeframe: TimeframeName,
   range: CandleRange,
 ): Prisma.Sql {
-  return Prisma.sql`
-    "timeframe" = ${timeframe}::"Timeframe"
-    AND (${range.from ?? null}::timestamptz IS NULL
-         OR "bucketStart" >= ${range.from ?? null}::timestamptz)
-    AND (${range.to ?? null}::timestamptz IS NULL
-         OR "bucketStart" < ${range.to ?? null}::timestamptz)
-    AND (${range.insCode ?? null}::text IS NULL
-         OR "instrumentId" IN (
-           SELECT "id" FROM "Instrument" WHERE "insCode" = ${range.insCode ?? null}::text))
-  `;
+  const conditions: Prisma.Sql[] = [
+    Prisma.sql`"timeframe" = ${timeframe}::"Timeframe"`,
+  ];
+  if (range.from)
+    conditions.push(Prisma.sql`"bucketStart" >= ${range.from}::timestamptz`);
+  if (range.to)
+    conditions.push(Prisma.sql`"bucketStart" < ${range.to}::timestamptz`);
+  if (range.insCode)
+    conditions.push(
+      Prisma.sql`"instrumentId" IN (
+        SELECT "id" FROM "Instrument" WHERE "insCode" = ${range.insCode}::text)`,
+    );
+  return Prisma.join(conditions, " AND ");
 }
 
 function binnedCte(range: CandleRange, interval: string): Prisma.Sql {

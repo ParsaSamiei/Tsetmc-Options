@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { Pool } from "pg";
@@ -7,10 +7,22 @@ import { Pool } from "pg";
  * Crawler/API tests never touch the crawl database: they run against `tsetmc_test` on the same
  * Postgres server, recreated from `prisma/migrations` (docs/09).
  */
-const MIGRATION_FILE = path.join(
-  process.cwd(),
-  "prisma/migrations/0001_init/migration.sql",
-);
+const MIGRATIONS_DIR = path.join(process.cwd(), "prisma/migrations");
+
+/**
+ * Apply every migration in name order, mirroring `prisma migrate deploy`, so the test schema
+ * tracks the real one (a hardcoded single file would silently miss later migrations).
+ */
+function migrationsSql(): string {
+  return readdirSync(MIGRATIONS_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) =>
+      readFileSync(path.join(MIGRATIONS_DIR, name, "migration.sql"), "utf8"),
+    )
+    .join("\n");
+}
 
 function readEnvValue(key: string): string | undefined {
   const fromProcess = process.env[key];
@@ -83,7 +95,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   }
 
   const testUrl = withDatabase(url, database);
-  const migration = readFileSync(MIGRATION_FILE, "utf8");
+  const migration = migrationsSql();
   const boot = new Pool({ connectionString: testUrl, max: 1 });
   try {
     await boot.query("DROP SCHEMA IF EXISTS public CASCADE");
