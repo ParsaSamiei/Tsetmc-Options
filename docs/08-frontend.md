@@ -163,8 +163,10 @@ No login, no admin area, no user settings.
 
 ## Charts
 
-- **Candles**: `lightweight-charts` candlestick + volume histogram; timeframe buttons M1/M5/M15/H1;
-  data from `/api/instruments/{id}/candles`. Convert UTC timestamps to Tehran-local display via the
+- **Candles**: `lightweight-charts` candlestick + volume histogram; timeframe buttons labelled
+  **1m / 5m / 15m / 1h** (digit first and wrapped in `<bdi>`, because an RTL paragraph reorders the
+  wire token `M1` into «1M»); the URL and API keep the token (`tf=M1`, `Timeframe` enum). Data from
+  `/api/instruments/{id}/candles`. Convert UTC timestamps to Tehran-local display via the
   chart's time formatter; custom price/time formatters for Persian digits.
 - **Daily view**: the same chart has a «روزانه» button that plots the exchange's own daily bars from
   `/api/instruments/{id}/daily` — every traded day on or before the selected day, no tick

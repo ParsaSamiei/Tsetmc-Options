@@ -41,7 +41,9 @@ type ChartTimeframe = TimeframeName | typeof DAILY;
 const CHART_TIMEFRAMES: ChartTimeframe[] = [...TIMEFRAMES, DAILY];
 
 function timeframeLabel(timeframe: ChartTimeframe): string {
-  return timeframe === DAILY ? fa.contract.dailyTimeframe : timeframe;
+  return timeframe === DAILY
+    ? fa.contract.dailyTimeframe
+    : fa.contract.timeframeNames[timeframe];
 }
 
 /**
@@ -295,7 +297,10 @@ export function PriceChart({
                 : "border-border text-text hover:bg-surface-raised"
             }`}
           >
-            {timeframeLabel(tf)}
+            {
+              // `bdi` gives the token its own direction, so the Persian page cannot reorder it.
+              <bdi>{timeframeLabel(tf)}</bdi>
+            }
           </button>
         ))}
       </div>

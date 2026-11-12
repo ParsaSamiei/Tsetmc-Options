@@ -173,6 +173,16 @@ export const fa = {
     chartDailyEmpty:
       "برای این قرارداد در این بازه داده روزانه‌ای ثبت نشده است.",
     timeframes: "زمانبندی",
+    /**
+     * Shown on the buttons; the wire token stays `M1`/`H1` in URLs and the API (docs/08). Digit first,
+     * because an RTL paragraph reorders a letter-then-digit token into «1M».
+     */
+    timeframeNames: {
+      M1: "1m",
+      M5: "5m",
+      M15: "15m",
+      H1: "1h",
+    } as Record<string, string>,
     priceUnit: "قیمت‌ها به ریال",
     ticksTitle: "تیک‌های این روز",
     time: "ساعت",
