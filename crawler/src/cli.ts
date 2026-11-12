@@ -53,7 +53,7 @@ import {
   runPendingJobs,
   type JobLoopContext,
 } from "./worker";
-import { runWorker } from "./work";
+import { runDrainFinish, runWorker } from "./work";
 import { formatSchedule, parseSchedule } from "@/lib/schedule";
 import { snapshot } from "@/lib/crawlLog";
 import { cleanTicks } from "./clean";
@@ -584,14 +584,20 @@ async function finishFetchedDays(
   previous: { from: string; to: string } | null,
 ): Promise<FinishedDays | null> {
   // Clean runs first: the retry step reads the QualityReports that clean writes, and running them
-  // concurrently re-queued contract-days the clean in the same pass had just fixed.
-  const postProcess = await postProcessFetchedTicks(since);
-  const [replan, history, link, retry] = await Promise.all([
-    replanTicks(since, previous),
-    enqueueUnfetchedHistories(),
-    linkInstruments(prisma, [], { onlyUnlinked: true }),
-    requeueEmptyTickJobs(prisma),
-  ]);
+  // concurrently re-queued contract-days the clean in the same pass had just fixed. A failed
+  // clean/candle rebuild must still leave the re-plan below running, or the histories this pass
+  // fetched never become tick jobs and coverage stalls "partial" (docs/06).
+  const { postProcess, maintenance } = await runDrainFinish(
+    () => postProcessFetchedTicks(since),
+    () =>
+      Promise.all([
+        replanTicks(since, previous),
+        enqueueUnfetchedHistories(),
+        linkInstruments(prisma, [], { onlyUnlinked: true }),
+        requeueEmptyTickJobs(prisma),
+      ]),
+  );
+  const [replan, history, link, retry] = maintenance;
   if (
     !postProcess &&
     !replan &&

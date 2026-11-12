@@ -76,6 +76,30 @@ async function withPostProcessHeartbeat<T>(
 }
 
 /**
+ * Run derived-data post-processing (raw -> Tick -> Candle), then the queue maintenance (re-plan,
+ * histories, linking, empty-file retry) — even when post-processing fails. A failed clean or candle
+ * rebuild is derived-data only: letting it skip the re-plan strands the daily histories this pass
+ * fetched (they never become tick jobs) and coverage stalls "partial". Maintenance failures still
+ * propagate to the caller's catch.
+ */
+export async function runDrainFinish<TPost, TMaint>(
+  postProcess: () => Promise<TPost>,
+  maintenance: () => Promise<TMaint>,
+): Promise<{ postProcess: TPost | null; maintenance: TMaint }> {
+  let post: TPost | null = null;
+  try {
+    post = await postProcess();
+  } catch (error) {
+    process.stderr.write(
+      `post-processing failed (the crawl itself is safe): ${
+        error instanceof Error ? error.message : String(error)
+      }\n`,
+    );
+  }
+  return { postProcess: post, maintenance: await maintenance() };
+}
+
+/**
  * The normal way to run the crawl: poll the `CrawlControl` row every few seconds, obey the
  * guards in order, run one job per iteration, keep the heartbeat fresh (docs/05).
  */

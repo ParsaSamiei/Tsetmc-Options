@@ -13,7 +13,7 @@ import {
   readControl,
   setDesiredState,
 } from "@/lib/control";
-import { allowedKinds, runWorker } from "./work";
+import { allowedKinds, runDrainFinish, runWorker } from "./work";
 import { startMockServer, type MockServer } from "./mockServer";
 import {
   createTestDatabase,
@@ -318,4 +318,31 @@ it("limits the worker to the kinds the control row allows", () => {
   expect(allowedKinds(["TICKS", "DAILY_HISTORY"], ["TICKS"])).toEqual([
     "TICKS",
   ]);
+});
+
+it("runs queue maintenance even when post-processing fails", async () => {
+  let maintained = false;
+  const result = await runDrainFinish(
+    async () => {
+      throw new Error("candle rebuild cancelled");
+    },
+    async () => {
+      maintained = true;
+      return 42;
+    },
+  );
+  // A cancelled/failed rebuild must not skip the re-plan: the histories fetched this pass still
+  // need to become tick jobs, or coverage stalls "partial".
+  expect(result.postProcess).toBeNull();
+  expect(result.maintenance).toBe(42);
+  expect(maintained).toBe(true);
+});
+
+it("keeps the post-processing result when it succeeds", async () => {
+  const result = await runDrainFinish(
+    async () => "cleaned",
+    async () => 7,
+  );
+  expect(result.postProcess).toBe("cleaned");
+  expect(result.maintenance).toBe(7);
 });
