@@ -7,7 +7,10 @@ export type Fetched = {
   kind: "ok" | "retryable" | "blocked";
 };
 
-export type FetchFn = (url: string) => Promise<Fetched>;
+export type FetchFn = (
+  url: string,
+  opts?: { timeoutMs?: number },
+) => Promise<Fetched>;
 
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -20,14 +23,17 @@ export function createFetcher(opts: {
 }): FetchFn {
   const fetchImpl = opts.fetchImpl ?? fetch;
   let lastAt = 0;
-  return async (url: string): Promise<Fetched> => {
+  return async (
+    url: string,
+    callOpts?: { timeoutMs?: number },
+  ): Promise<Fetched> => {
     const wait = lastAt + opts.delayMs - Date.now();
     if (wait > 0) await delay(wait);
     lastAt = Date.now();
     try {
       const response = await fetchImpl(url, {
         headers: TSETMC_HEADERS,
-        signal: AbortSignal.timeout(opts.timeoutMs),
+        signal: AbortSignal.timeout(callOpts?.timeoutMs ?? opts.timeoutMs),
       });
       const body = await response.text();
       return {

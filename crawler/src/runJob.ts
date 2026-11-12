@@ -25,16 +25,34 @@ function yyyymmddOf(date: Date | null): string {
   return formatYyyymmdd(date);
 }
 
+/**
+ * Hangs are server stalls, not slow files: 350 of 363 observed timeouts were first attempts,
+ * and a retry almost never hangs again. The first attempt therefore gets a short budget; a
+ * retry keeps the fetcher's full default so large tick files that legitimately need 10–20 s
+ * still complete instead of being aborted on every attempt.
+ */
+export function attemptTimeoutMs(
+  attempts: number,
+  firstTimeoutMs: number | undefined,
+): number | undefined {
+  return attempts <= 1 ? firstTimeoutMs : undefined;
+}
+
 /** One claimed job, one unit of work. Everything I/O-heavy lives behind this call. */
 export function buildJobRunner(opts: {
   prisma: PrismaClient;
   rawRoot: string;
   baseUrl: string;
   fetch: FetchFn;
+  firstTimeoutMs?: number;
   offline: boolean;
   dryRun: boolean;
 }): JobRunner {
   return async (job) => {
+    const fetch: FetchFn = (url) =>
+      opts.fetch(url, {
+        timeoutMs: attemptTimeoutMs(job.attempts, opts.firstTimeoutMs),
+      });
     if (job.kind === "DISCOVER_DAY") {
       const yyyymmdd = yyyymmddOf(job.date);
       const result = await processDiscoverDay({
@@ -43,7 +61,7 @@ export function buildJobRunner(opts: {
         yyyymmdd,
         offline: opts.offline,
         dryRun: opts.dryRun,
-        fetch: opts.fetch,
+        fetch,
         baseUrl: opts.baseUrl,
       });
       return { httpStatus: result.httpStatus, bytes: 0 };
@@ -58,7 +76,7 @@ export function buildJobRunner(opts: {
         insCode: job.insCode,
         offline: opts.offline,
         dryRun: opts.dryRun,
-        fetch: opts.fetch,
+        fetch,
         baseUrl: opts.baseUrl,
       });
       return {
@@ -77,7 +95,7 @@ export function buildJobRunner(opts: {
         insCode: job.insCode,
         offline: opts.offline,
         dryRun: opts.dryRun,
-        fetch: opts.fetch,
+        fetch,
         baseUrl: opts.baseUrl,
       });
       return {
@@ -95,7 +113,7 @@ export function buildJobRunner(opts: {
       insCode: job.insCode,
       yyyymmdd: yyyymmddOf(job.date),
       dryRun: opts.dryRun,
-      fetch: opts.fetch,
+      fetch,
       baseUrl: opts.baseUrl,
     });
     return { httpStatus: result.httpStatus, bytes: result.bytes };

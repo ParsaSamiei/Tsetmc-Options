@@ -1,0 +1,70 @@
+import type { PrismaClient } from "@prisma/client";
+import { describe, expect, it } from "vitest";
+import type { FetchFn } from "./http";
+import { attemptTimeoutMs, buildJobRunner, type ClaimedJob } from "./runJob";
+
+describe("attemptTimeoutMs", () => {
+  it("gives the first attempt the short budget", () => {
+    expect(attemptTimeoutMs(1, 3000)).toBe(3000);
+  });
+
+  it("gives every retry the fetcher's full default", () => {
+    expect(attemptTimeoutMs(2, 3000)).toBeUndefined();
+    expect(attemptTimeoutMs(6, 3000)).toBeUndefined();
+  });
+
+  it("changes nothing when no first-attempt budget is configured", () => {
+    expect(attemptTimeoutMs(1, undefined)).toBeUndefined();
+    expect(attemptTimeoutMs(3, undefined)).toBeUndefined();
+  });
+});
+
+describe("buildJobRunner timeout wiring", () => {
+  const job = (attempts: number): ClaimedJob => ({
+    id: 1,
+    key: "TICKS:123:20261104",
+    kind: "TICKS",
+    insCode: "123",
+    date: new Date("2026-11-04T00:00:00Z"),
+    attempts,
+  });
+
+  /** dryRun returns right after the fetch, so the spy needs no database or disk. */
+  function runnerWithSpy(firstTimeoutMs?: number) {
+    const calls: Array<{ url: string; timeoutMs?: number }> = [];
+    const spy: FetchFn = async (url, opts) => {
+      calls.push({ url, timeoutMs: opts?.timeoutMs });
+      return { status: 200, body: "1;2;3", kind: "ok" };
+    };
+    const runner = buildJobRunner({
+      prisma: {} as PrismaClient,
+      rawRoot: "/unused",
+      baseUrl: "https://cdn.tsetmc.com",
+      fetch: spy,
+      firstTimeoutMs,
+      offline: false,
+      dryRun: true,
+    });
+    return { runner, calls };
+  }
+
+  it("passes the short budget on the first attempt", async () => {
+    const { runner, calls } = runnerWithSpy(3000);
+    await runner(job(1));
+    expect(calls).toHaveLength(1);
+    expect(calls[0].timeoutMs).toBe(3000);
+    expect(calls[0].url).toContain("/123/20261104/");
+  });
+
+  it("passes no override on a retry, keeping the fetcher's full budget", async () => {
+    const { runner, calls } = runnerWithSpy(3000);
+    await runner(job(2));
+    expect(calls[0].timeoutMs).toBeUndefined();
+  });
+
+  it("passes no override when the first-attempt budget is not configured", async () => {
+    const { runner, calls } = runnerWithSpy();
+    await runner(job(1));
+    expect(calls[0].timeoutMs).toBeUndefined();
+  });
+});

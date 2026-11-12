@@ -40,8 +40,9 @@ MIN_FREE_DISK_GB=10
 
 # crawler
 TSETMC_BASE_URL=https://cdn.tsetmc.com
-REQUEST_DELAY_MS=500        # never below 500
-REQUEST_TIMEOUT_MS=20000
+REQUEST_DELAY_MS=167        # 6 req/s; never below 125 (the measured 8 req/s ceiling)
+REQUEST_TIMEOUT_MS=20000    # retry budget: large tick files can legitimately take 10–20 s
+REQUEST_TIMEOUT_FIRST_MS=3000  # first attempt aborts early; hangs are server stalls
 MAX_ATTEMPTS=6
 CRAWL_START_DATE=2023-03-21 # start of 1402; first crawl pass uses 2025-03-21 (1404)
 CRAWL_SCHEDULE=22:00-07:00,13:00-18:00  # laptop local time windows; empty = always
