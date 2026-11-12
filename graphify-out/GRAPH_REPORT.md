@@ -2,57 +2,57 @@
 
 ## Corpus Check
 
-- 193 files · ~293,550 words
+- 210 files · ~311,818 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 20 file(s) not represented in the graph (top: (none) 5, .gz 5, .woff2 3)
 
 ## Summary
 
-- 1205 nodes · 3221 edges · 78 communities (68 shown, 10 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 75 edges (avg confidence: 0.94)
+- 1347 nodes · 3679 edges · 77 communities (67 shown, 10 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 81 edges (avg confidence: 0.94)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
 
-- Built from commit: `416c08f2`
+- Built from commit: `7267b4d8`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 
-- work.ts
+- cli.ts
 - handlers.ts
 - time.ts
 - services
-- queue.ts
+- cookbook.ts
 - crawl.test.ts
-- vitest
-- info.ts
+- docsLibrary.ts
+- @prisma/client
 - jsonResponse
 - check
 - CrawlPanel.tsx
 - PageShell
-- formatNumber
+- instruments.ts
 - db.ts
 - sequence.test.ts
-- yyyymmddToUtcDate
+- vitest
 - Tick
 - compilerOptions
 - devDependencies
 - Roadmap (Phase 1, solo)
-- next
-- registry.ts
-- time.ts
+- app/page.tsx
+- parse.ts
+- ApiTryIt.tsx
 - package.json
 - dependencies
 - Project Overview
 - tsetmc-options
-- notFound
+- handlers.test.ts
 - Local Setup (macOS + Docker)
-- cli.ts
+- docs/[slug]/page.tsx
 - Design System
 - Crawler
-- guards.ts
+- info.ts
 - Development Guidelines
 - API findings
 - counts
@@ -61,7 +61,7 @@
 - TSETMC Options Tick Platform — AI / Coding-Agent Instructions
 - Frontend
 - eslint.config.mjs
-- [id]/page.tsx
+- formatNumber
 - TSETMC API — Knowledge Status and Discovery Protocol
 - Architecture
 - migrate
@@ -71,17 +71,18 @@
 - Demo script and report outline (Step 11)
 - probe.sh
 - AGENTS.md
-- worker.ts
+- PriceChart.tsx
 - prettier-plugin-tailwindcss@0.6.14
-- parseQuery
-- listUnderlyings
+- getCandles
+- pipeline.ts
 - postcss.config.mjs
 - prettier.config.mjs
-- getCandles
-- parse.ts
-- instruments/page.tsx
+- classify.test.ts
+- tsetmc.ts
+- next
+- lastDay.ts
 - daily.ts
-- quality/page.tsx
+- getDays
 - eslint-config-next@15.5.4
 - tsx@4.20.5
 - environment
@@ -94,85 +95,83 @@
 - healthcheck
 - src/clean.ts
 - crawler
-- discover.ts
-- lastDay.ts
 
 ## God Nodes (most connected - your core abstractions)
 
-1. `formatNumber()` - 44 edges
-2. `yyyymmddToUtcDate()` - 36 edges
-3. `@prisma/client` - 33 edges
-4. `vitest` - 32 edges
-5. `prisma` - 27 edges
-6. `fa` - 27 edges
-7. `jsonResponse()` - 26 edges
-8. `runWorker()` - 24 edges
-9. `PageShell()` - 23 edges
-10. `formatYyyymmdd()` - 22 edges
+1. `formatNumber()` - 57 edges
+2. `fa` - 40 edges
+3. `yyyymmddToUtcDate()` - 36 edges
+4. `vitest` - 35 edges
+5. `@prisma/client` - 33 edges
+6. `PageShell()` - 33 edges
+7. `prisma` - 27 edges
+8. `jsonResponse()` - 26 edges
+9. `runWorker()` - 24 edges
+10. `ApiTryIt()` - 23 edges
 
 ## Surprising Connections (you probably didn't know these)
 
-- `Docker Compose services` --references--> `seed()` [INFERRED]
-  docs/10-local-setup-mac-docker.md → crawler/src/clean.test.ts
-- `Seed (implemented)` --references--> `seed()` [INFERRED]
-  docs/10-local-setup-mac-docker.md → crawler/src/clean.test.ts
 - `Loading states: skeletons everywhere` --references--> `Skeleton()` [INFERRED]
   docs/08-frontend.md → src/components/Skeleton.tsx
 - `Step 0 — Scaffold (1 day)` --references--> `Skeleton()` [INFERRED]
   docs/11-roadmap.md → src/components/Skeleton.tsx
 - `Open question: what "unified sequence" means` --references--> `Tick` [INFERRED]
   docs/01-project-overview.md → src/components/TickTable.tsx
+- `Disk budget (critical: < 50 GB free)` --references--> `Tick` [INFERRED]
+  docs/03-architecture.md → src/components/TickTable.tsx
+- `Parsing` --references--> `Tick` [INFERRED]
+  docs/06-cleaning-quality.md → src/components/TickTable.tsx
 
 ## Import Cycles
 
 - None detected.
 
-## Communities (78 total, 10 thin omitted)
+## Communities (77 total, 10 thin omitted)
 
-### Community 0 - "work.ts"
+### Community 0 - "cli.ts"
 
-Cohesion: 0.13
-Nodes (36): cmdStatus(), run(), allowedKinds(), runWorker(), sleep(), withPostProcessHeartbeat(), WorkerRunOptions, blockedMessage() (+28 more)
+Cohesion: 0.05
+Nodes (111): dayBounds(), cmdCandles(), cmdClean(), cmdCrawl(), cmdDaily(), cmdDiscover(), cmdInfo(), cmdPlan() (+103 more)
 
 ### Community 1 - "handlers.ts"
 
 Cohesion: 0.11
-Nodes (28): CANDLE_LIMIT, CandlesInput, candlesQuery, ChainInput, chainQuery, controlBody, ControlInput, coverageQuery (+20 more)
+Nodes (29): CANDLE_LIMIT, CandlesInput, candlesQuery, ChainInput, chainQuery, controlBody, ControlInput, coverageQuery (+21 more)
 
 ### Community 2 - "time.ts"
 
-Cohesion: 0.11
-Nodes (36): at(), day(), jalaliWeekday(), Badge(), Coverage, CoveragePanel(), Day, dayLabel() (+28 more)
+Cohesion: 0.10
+Nodes (38): day(), dynamic, InstrumentsPage(), List(), pageHref(), Search, Badge(), Coverage (+30 more)
 
 ### Community 3 - "services"
 
 Cohesion: 0.29
 Nodes (6): command, profiles, services, seed, volumes, pgdata
 
-### Community 4 - "queue.ts"
+### Community 4 - "cookbook.ts"
 
-Cohesion: 0.15
-Nodes (17): CliFlags, Worker mode, schedule and web control, envSchema, loadEnv(), base, dailyJobKey(), configuredReqPerSec(), countDailyToQueue() (+9 more)
+Cohesion: 0.07
+Nodes (50): Cookbook and documents pages, Crawl page behaviour, Pages, CookbookPage(), dynamic, metadata, Method(), Row() (+42 more)
 
 ### Community 5 - "crawl.test.ts"
 
-Cohesion: 0.14
-Nodes (21): makeLoopContext(), selectedKinds(), KEY, prepare(), servers, tempDirs, TICKS_BODY, createFetcher() (+13 more)
+Cohesion: 0.11
+Nodes (24): KEY, prepare(), servers, tempDirs, TICKS_BODY, createFetcher(), delay(), Fetched (+16 more)
 
-### Community 6 - "vitest"
+### Community 6 - "docsLibrary.ts"
 
-Cohesion: 0.08
-Nodes (41): binnedCte(), bucketFilter(), buildCandles(), CandleRange, CandleSummary, dayBounds(), TRADES, tickFilter() (+33 more)
+Cohesion: 0.09
+Nodes (45): generateMetadata(), BlockView(), Heading(), HEADING_CLASS, ListItemView(), MarkdownView(), TableView(), DocLinks (+37 more)
 
-### Community 7 - "info.ts"
+### Community 7 - "@prisma/client"
 
-Cohesion: 0.15
-Nodes (23): delay(), Fetched, FetchFn, fixtureInfoBody(), ingestWatch(), KNOWN_INFO, loadInfoBody(), loadWatchBody() (+15 more)
+Cohesion: 0.19
+Nodes (15): processDiscoverDay(), asCrawlError(), CrawlError, ErrorKind, readGzip(), buildJobRunner(), ClaimedJob, JobRunner (+7 more)
 
 ### Community 8 - "jsonResponse"
 
-Cohesion: 0.26
-Nodes (15): zod, asJson(), badRequest(), conflict(), forbidden(), isSameOrigin(), jsonResponse(), LOOPBACK (+7 more)
+Cohesion: 0.24
+Nodes (19): zod, asJson(), badRequest(), conflict(), forbidden(), isSameOrigin(), jsonResponse(), LOOPBACK (+11 more)
 
 ### Community 9 - "check"
 
@@ -181,38 +180,38 @@ Nodes (25): env, runs-on, services, steps, DATABASE_URL, POSTGRES_DB, POSTGRES_P
 
 ### Community 10 - "CrawlPanel.tsx"
 
-Cohesion: 0.11
-Nodes (29): As built (Step 7), Components (keep few, reuse), react, Action, CrawlPanel(), faDigits(), failureColumns, Measure() (+21 more)
+Cohesion: 0.12
+Nodes (16): As built (Step 7), Action, CrawlPanel(), faDigits(), failureColumns, Measure(), queueColumns, Status (+8 more)
 
 ### Community 11 - "PageShell"
 
-Cohesion: 0.24
-Nodes (19): ChainLoading(), CrawlLoading(), CrawlPage(), metadata, InstrumentLoading(), InstrumentsLoading(), HomeLoading(), QualityLoading() (+11 more)
+Cohesion: 0.20
+Nodes (22): ChainLoading(), CookbookLoading(), CookbookEndpointLoading(), CrawlLoading(), CrawlPage(), metadata, DocsLoading(), InstrumentLoading() (+14 more)
 
-### Community 12 - "formatNumber"
+### Community 12 - "instruments.ts"
 
-Cohesion: 0.26
-Nodes (15): Language and RTL rules, Bar(), change(), dynamic, HomePage(), LastDayPanel(), Line(), percent() (+7 more)
+Cohesion: 0.14
+Nodes (14): GET(), getInstruments(), dailyBars(), DailyRow, DayRow, GapListRow, instrumentByInsCode(), InstrumentFilters (+6 more)
 
 ### Community 13 - "db.ts"
 
-Cohesion: 0.16
-Nodes (11): main(), OUT_DIR, write(), POST(), POST(), GET(), GET(), globalForPrisma (+3 more)
+Cohesion: 0.11
+Nodes (16): main(), OUT_DIR, write(), POST(), GET(), POST(), GET(), GET() (+8 more)
 
 ### Community 14 - "sequence.test.ts"
 
-Cohesion: 0.15
-Nodes (16): GET(), GET(), getStream(), getTicks(), decodeTickCursor(), encodeTickCursor(), TickCursor, ChainRow (+8 more)
+Cohesion: 0.12
+Nodes (24): DAY, EXPIRY, GET(), GET(), GET(), notFound(), getChain(), getStream() (+16 more)
 
-### Community 15 - "yyyymmddToUtcDate"
+### Community 15 - "vitest"
 
-Cohesion: 0.17
-Nodes (17): AHROM, seed(), ZHAROM, AHROM, fixture(), seedRawFile(), ZHAROM, gzipPath() (+9 more)
+Cohesion: 0.12
+Nodes (24): TRADES, AHROM, seed(), ZHAROM, AHROM, fixture(), seedRawFile(), ZHAROM (+16 more)
 
 ### Community 16 - "Tick"
 
-Cohesion: 0.14
-Nodes (18): candles(), clean(), Database Schema, Notes, Prisma schema (draft), Stack and rules, One command: crawl, then clean, then candles, Stages (CLI commands) (+10 more)
+Cohesion: 0.16
+Nodes (13): Database Schema, Notes, Prisma schema (draft), Stack and rules, Candles, Chain and stream queries, Last known premium, Underlying price at each option trade (out of scope) (+5 more)
 
 ### Community 17 - "compilerOptions"
 
@@ -226,23 +225,23 @@ Nodes (18): devDependencies, eslint@^9, lint-staged@16.1.6, prettier@3.6.2, pris
 
 ### Community 19 - "Roadmap (Phase 1, solo)"
 
-Cohesion: 0.12
-Nodes (16): Calendar, Follow-ups after Step 10 (27 Oct 2026), If you fall behind, Roadmap (Phase 1, solo), Sprint 1 demo checklist (Oct 28), Status (27 Oct 2026), Step 0 — Scaffold (1 day), Step 10 — Docker finish (1–2 days) (+8 more)
+Cohesion: 0.11
+Nodes (17): Calendar, Follow-ups after Step 10 (12 Nov 2026), Follow-ups after Step 10 (27 Oct 2026), If you fall behind, Roadmap (Phase 1, solo), Sprint 1 demo checklist (Oct 28), Status (27 Oct 2026), Step 0 — Scaffold (1 day) (+9 more)
 
-### Community 20 - "next"
+### Community 20 - "app/page.tsx"
 
-Cohesion: 0.31
-Nodes (6): metadata, RootLayout(), vazirmatn, links, navClass(), SiteHeader()
+Cohesion: 0.11
+Nodes (31): ChainLine, ChainPage(), dynamic, isClock(), jalali(), Leg(), Search, Bar() (+23 more)
 
-### Community 21 - "registry.ts"
-
-Cohesion: 0.16
-Nodes (17): fixtureRegistryReport(), linkInstruments(), Classification, OptionKind, parseOptionName(), fixtures, jalaliToGregorian(), jalaliYmdToIso() (+9 more)
-
-### Community 22 - "time.ts"
+### Community 21 - "parse.ts"
 
 Cohesion: 0.13
-Nodes (20): ChainLine, ChainPage(), dynamic, isClock(), jalali(), Leg(), Search, Answer (+12 more)
+Nodes (30): fixtureRegistryReport(), upsertUnderlyingSeeds(), upsertUnderlyingsFromDiscover(), upsertWatchUnderlyings(), asInsCode(), DailyListResponse, HistoryInDayResponse, InstrumentInfoResponse (+22 more)
+
+### Community 22 - "ApiTryIt.tsx"
+
+Cohesion: 0.16
+Nodes (17): react, Answer, BodyField(), Hint(), InstrumentHit, Label(), Labeled, ParamField() (+9 more)
 
 ### Community 23 - "package.json"
 
@@ -264,20 +263,20 @@ Nodes (12): Acceptance levels (data coverage), Course project at a glance, Data 
 Cohesion: 0.14
 Nodes (13): AI usage disclosure, Crawler, Data directory, Disk, Driving the crawl from the web app, Links, One-command start, Prerequisites (+5 more)
 
-### Community 27 - "notFound"
+### Community 27 - "handlers.test.ts"
 
-Cohesion: 0.12
-Nodes (18): GET(), GET(), GET(), GET(), GET(), GET(), notFound(), getChain() (+10 more)
+Cohesion: 0.18
+Nodes (8): at(), GET(), getQualityInstrument(), at(), EXPIRY, logDir, qualityForInstrument(), tehranLocalToUtc()
 
 ### Community 28 - "Local Setup (macOS + Docker)"
 
 Cohesion: 0.18
 Nodes (10): Daily development workflow, Disk setup (do this before the big crawl), Docker Compose services, Environment variables (`.env.example`), Local Setup (macOS + Docker), Long crawls on a MacBook, Prerequisites, Reproducibility check (Step 9/10) — run 2026-10-27, passed (+2 more)
 
-### Community 29 - "cli.ts"
+### Community 29 - "docs/[slug]/page.tsx"
 
-Cohesion: 0.20
-Nodes (34): cmdCandles(), cmdClean(), cmdCrawl(), cmdDaily(), cmdDiscover(), cmdInfo(), cmdPlan(), cmdQuality() (+26 more)
+Cohesion: 0.22
+Nodes (14): DocsPage(), dynamic, metadata, body(), Contents(), DocPageView(), dynamic, neighbours() (+6 more)
 
 ### Community 30 - "Design System"
 
@@ -286,13 +285,13 @@ Nodes (11): Accessibility floor, Anti-AI checklist (run before finishing any UI 
 
 ### Community 31 - "Crawler"
 
-Cohesion: 0.17
-Nodes (11): Circuit breaker (blocked handling), Crawler, Disk and laptop concerns (MacBook), Environment variables used, Job queue behaviour, Logging and progress, Market-hours guard, Rate limiting and backoff (+3 more)
+Cohesion: 0.12
+Nodes (17): candles(), clean(), Circuit breaker (blocked handling), Crawler, Disk and laptop concerns (MacBook), Environment variables used, Job queue behaviour, Logging and progress (+9 more)
 
-### Community 32 - "guards.ts"
+### Community 32 - "info.ts"
 
-Cohesion: 0.31
-Nodes (7): Rate limiting (measured), backoffMs(), CircuitState, classifyHttpBody(), isTehranMarketHours(), noteOutcome(), tehranWallClock()
+Cohesion: 0.19
+Nodes (15): fixtureDiscoverPath(), loadOfflineBody(), fixtures, fixtureInfoBody(), KNOWN_INFO, loadInfoBody(), loadWatchBody(), processInfo() (+7 more)
 
 ### Community 33 - "Development Guidelines"
 
@@ -334,10 +333,10 @@ Nodes (8): Charts, Data fetching, Definition of done for a page, Frontend, Loadi
 Cohesion: 0.22
 Nodes (6): compat, **dirname, eslintConfig, **filename, @eslint/eslintrc@^3, @eslint/eslintrc
 
-### Community 41 - "[id]/page.tsx"
+### Community 41 - "formatNumber"
 
-Cohesion: 0.15
-Nodes (22): next, Daily(), dayLabel(), DayQuality(), Days(), dynamic, Header(), InstrumentPage() (+14 more)
+Cohesion: 0.12
+Nodes (29): Language and RTL rules, Daily(), dayLabel(), DayQuality(), Days(), dynamic, Header(), InstrumentPage() (+21 more)
 
 ### Community 42 - "TSETMC API — Knowledge Status and Discovery Protocol"
 
@@ -374,45 +373,50 @@ Nodes (9): Capacity extrapolation for one Jalali year, Clean-clone reproducibili
 Cohesion: 0.25
 Nodes (7): Architecture, as built, Demo script (about 6 minutes), Demo script and report outline (Step 11), Demo setup (do this before the audience arrives), Likely questions and the honest answers, Rehearsal: one line per file, Report outline (6–8 pages)
 
-### Community 51 - "worker.ts"
+### Community 51 - "PriceChart.tsx"
 
-Cohesion: 0.15
-Nodes (18): asCrawlError(), CrawlError, ErrorKind, ClaimedJob, yyyymmddOf(), logLine(), LoopResult, processOneJob() (+10 more)
+Cohesion: 0.21
+Nodes (15): Components (keep few, reuse), ChartSection(), PriceChart, axisTime(), CandleReadout(), CHART_TIMEFRAMES, ChartTimeframe, crosshairTime() (+7 more)
 
-### Community 53 - "parseQuery"
-
-Cohesion: 0.32
-Nodes (6): GET(), GET(), parseQuery(), getInstruments(), getQualityGaps(), instrumentByInsCode()
-
-### Community 54 - "listUnderlyings"
-
-Cohesion: 0.50
-Nodes (4): GET(), getUnderlyings(), resolveUnderlying(), listUnderlyings()
-
-### Community 59 - "getCandles"
-
-Cohesion: 0.50
-Nodes (4): GET(), dayRange(), getCandles(), listCandles()
-
-### Community 60 - "parse.ts"
+### Community 53 - "getCandles"
 
 Cohesion: 0.18
-Nodes (19): fixtures, asInsCode(), DailyListResponse, HistoryInDayResponse, InstrumentInfoResponse, nullableNumber(), optionalString(), OptionWatchResponse (+11 more)
+Nodes (12): GET(), GET(), GET(), dayRange(), getCandles(), getInstrument(), getLastPrice(), instrumentOr404() (+4 more)
 
-### Community 62 - "instruments/page.tsx"
+### Community 54 - "pipeline.ts"
 
-Cohesion: 0.15
-Nodes (15): dynamic, InstrumentsPage(), List(), pageHref(), Search, EnqueueForm(), etaLabel(), Kind (+7 more)
+Cohesion: 0.12
+Nodes (25): binnedCte(), bucketFilter(), buildCandles(), CandleRange, CandleSummary, tickFilter(), CleanSummary, contiguousRuns() (+17 more)
+
+### Community 59 - "classify.test.ts"
+
+Cohesion: 0.29
+Nodes (8): Classification, classifyInstrument(), OptionKind, parseOptionName(), fixtures, jalaliToGregorian(), jalaliYmdToIso(), persianYearFormatter
+
+### Community 60 - "tsetmc.ts"
+
+Cohesion: 0.19
+Nodes (12): fixtures, ticksAscending(), closingPriceDailyListUrl(), closingPriceDailyUrl(), instrumentInfoUrl(), instrumentSearchUrl(), instrumentsHistoryInDayUrl(), optionMarketWatchUrl() (+4 more)
+
+### Community 61 - "next"
+
+Cohesion: 0.29
+Nodes (7): next, metadata, RootLayout(), vazirmatn, links, navClass(), SiteHeader()
+
+### Community 62 - "lastDay.ts"
+
+Cohesion: 0.29
+Nodes (7): Overview page behaviour, DayTotals, isoDay(), lastCrawlDay(), LastDay, LastDayContract, LastDayUnderlying
 
 ### Community 63 - "daily.ts"
 
 Cohesion: 0.22
-Nodes (15): fixtureDailyBody(), KNOWN_DAILY, loadDailyBody(), processDaily(), toInt(), upsertDailyBars(), dailyRelative(), maxDate() (+7 more)
+Nodes (15): fixtureDailyBody(), KNOWN_DAILY, loadDailyBody(), processDaily(), toInt(), upsertDailyBars(), dailyRelative(), writeGzipAtomic() (+7 more)
 
-### Community 64 - "quality/page.tsx"
+### Community 64 - "getDays"
 
-Cohesion: 0.13
-Nodes (19): BAR_TONE, dynamic, gapReason(), percent(), QualityPage(), Row(), Search, STATUSES (+11 more)
+Cohesion: 0.67
+Nodes (3): GET(), getDays(), daysWithTicks()
 
 ### Community 68 - "environment"
 
@@ -426,8 +430,8 @@ Nodes (8): environment, image, ports, volumes, POSTGRES_DB, POSTGRES_PASSWORD, P
 
 ### Community 70 - "getCrawlCoverage"
 
-Cohesion: 0.24
-Nodes (8): GET(), getCrawlCoverage(), Coverage, CoverageDay, CoverageRequest, CoverageTotals, crawlCoverage(), isoDay()
+Cohesion: 0.33
+Nodes (6): Coverage, CoverageDay, CoverageRequest, CoverageTotals, crawlCoverage(), isoDay()
 
 ### Community 71 - "lint-staged"
 
@@ -452,22 +456,12 @@ Nodes (5): healthcheck, interval, retries, test, timeout
 ### Community 76 - "src/clean.ts"
 
 Cohesion: 0.08
-Nodes (44): cleanTicks(), dailyCounts(), dayRange(), listTickFiles(), reportMissingRaw(), TickFile, copyTicks(), field() (+36 more)
+Nodes (42): cleanTicks(), dailyCounts(), dayRange(), listTickFiles(), reportMissingRaw(), TickFile, copyTicks(), field() (+34 more)
 
 ### Community 77 - "crawler"
 
 Cohesion: 0.25
 Nodes (8): depends_on, profiles, restart, volumes, migrate, condition, depends_on, crawler
-
-### Community 79 - "discover.ts"
-
-Cohesion: 0.20
-Nodes (16): fixtureDiscoverPath(), loadOfflineBody(), processDiscoverDay(), discoverRelative(), readGzip(), applyInstrumentInfo(), upsertFromDiscoverRow(), upsertUnderlyingSeeds() (+8 more)
-
-### Community 82 - "lastDay.ts"
-
-Cohesion: 0.22
-Nodes (9): Crawl page behaviour, Overview page behaviour, Pages, DayTotals, isoDay(), lastCrawlDay(), LastDay, LastDayContract (+1 more)
 
 ## Knowledge Gaps
 
@@ -477,17 +471,17 @@ Nodes (9): Crawl page behaviour, Overview page behaviour, Pages, DayTotals, isoD
 
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `@prisma/client` connect `info.ts` to `work.ts`, `handlers.ts`, `queue.ts`, `vitest`, `db.ts`, `sequence.test.ts`, `yyyymmddToUtcDate`, `time.ts`, `package.json`, `dependencies`, `notFound`, `cli.ts`, `worker.ts`, `parse.ts`, `daily.ts`, `quality/page.tsx`, `getCrawlCoverage`, `src/clean.ts`, `discover.ts`, `lastDay.ts`?**
-  _High betweenness centrality (0.100) - this node is a cross-community bridge._
+- **Why does `Tick` connect `Tick` to `Frontend`, `Architecture`, `DailyBar`, `Measurements`, `Demo script and report outline (Step 11)`, `app/page.tsx`, `Project Overview`, `lastDay.ts`, `Crawler`?**
+  _High betweenness centrality (0.075) - this node is a cross-community bridge._
 - **Are the 2 inferred relationships involving `formatNumber()` (e.g. with `As built (Step 7)` and `Language and RTL rules`) actually correct?**
   _`formatNumber()` has 2 INFERRED edges - model-reasoned connections that need verification._
-- **Should `work.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.12513842746400886 - nodes in this community are weakly interconnected._
-- **Why does `Tick` connect `Tick` to `Frontend`, `CrawlPanel.tsx`, `Architecture`, `DailyBar`, `Measurements`, `Demo script and report outline (Step 11)`, `lastDay.ts`, `Project Overview`?**
-  _High betweenness centrality (0.057) - this node is a cross-community bridge._
+- **Should `cli.ts` be split into smaller, more focused modules?**
+  _Cohesion score 0.054859868813357186 - nodes in this community are weakly interconnected._
+- **Why does `@prisma/client` connect `vitest` to `cli.ts`, `info.ts`, `handlers.ts`, `getCrawlCoverage`, `@prisma/client`, `src/clean.ts`, `db.ts`, `sequence.test.ts`, `instruments.ts`, `app/page.tsx`, `parse.ts`, `pipeline.ts`, `package.json`, `dependencies`, `handlers.test.ts`, `lastDay.ts`, `daily.ts`?**
+  _High betweenness centrality (0.064) - this node is a cross-community bridge._
 - **Should `handlers.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.10804597701149425 - nodes in this community are weakly interconnected._
-- **Why does `vitest` connect `vitest` to `work.ts`, `guards.ts`, `time.ts`, `queue.ts`, `crawl.test.ts`, `jsonResponse`, `[id]/page.tsx`, `src/clean.ts`, `yyyymmddToUtcDate`, `devDependencies`, `registry.ts`, `package.json`, `notFound`, `parse.ts`, `daily.ts`?**
-  _High betweenness centrality (0.049) - this node is a cross-community bridge._
+  _Cohesion score 0.1053763440860215 - nodes in this community are weakly interconnected._
+- **Why does `vitest` connect `vitest` to `info.ts`, `cli.ts`, `time.ts`, `cookbook.ts`, `crawl.test.ts`, `docsLibrary.ts`, `jsonResponse`, `handlers.test.ts`, `formatNumber`, `src/clean.ts`, `sequence.test.ts`, `devDependencies`, `parse.ts`, `pipeline.ts`, `package.json`, `classify.test.ts`, `tsetmc.ts`, `daily.ts`?**
+  _High betweenness centrality (0.051) - this node is a cross-community bridge._
 - **Should `time.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.10512820512820513 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.09745293466223699 - nodes in this community are weakly interconnected._
