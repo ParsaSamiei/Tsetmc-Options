@@ -153,13 +153,13 @@ RETURNING *;
   167 ms = 6 req/s; floor 125 ms = the measured 8 req/s ceiling, never below that). This gives
   ≤6 requests/second including response time at the default.
 - **Adaptive request timeout.** The first attempt aborts after `REQUEST_TIMEOUT_FIRST_MS`
-  (default 3 s); a retry keeps the full `REQUEST_TIMEOUT_MS` (default 20 s). Measured on the
-  2026-11-12 server incident: 350 of 363 timeouts were first attempts and retries almost never
-  hung again, while healthy responses — even 150 KB ones — answered in under a second. A short
-  first budget therefore cuts the time a stall steals from the sequential loop by ~3×, and the
-  generous retry budget still lets the multi-MB tick files that legitimately take 10–20 s land
-  on the second attempt instead of being aborted forever. The one-shot `discover`/`info`/`daily`
-  commands keep the uniform `REQUEST_TIMEOUT_MS`.
+  (default 3 s) and a retry after `REQUEST_TIMEOUT_RETRY_MS` (default 5 s). Hangs are server
+  stalls, not slow files: across 13,181 large (≥10 KB) tick responses the p99 was 459 ms and only
+  0.02% took over 5 s, yet 20 s retry timeouts consumed ~90% of the crawl's wall-clock (429 stalls
+  ≥15 s ≈ 4.8 h of waiting). Short budgets on both attempts abort a stall early and retry, which
+  the logs show succeeds quickly; a genuinely slow file that exceeds its budget is retried up to
+  `MAX_ATTEMPTS`. The one-shot `discover`/`info`/`daily` commands keep the uniform
+  `REQUEST_TIMEOUT_MS` (default 20 s).
 - Backoff on retryable errors (timeouts, 5xx, network errors): 2 s, 4 s, 8 s, … capped at 5 min,
   plus small random jitter.
 - **429 or 403 or HTML/captcha body** ⇒ not a normal error: trip the **circuit breaker**.
@@ -271,5 +271,5 @@ data/raw/discover/{yyyymmdd}.json.gz
 ## Environment variables used
 
 `DATABASE_URL`, `RAW_DATA_DIR`, `TSETMC_BASE_URL`, `REQUEST_DELAY_MS`, `MAX_ATTEMPTS`,
-`MIN_FREE_DISK_GB`, `REQUEST_TIMEOUT_MS`, `REQUEST_TIMEOUT_FIRST_MS`, `CRAWL_START_DATE`,
-`CRAWL_SCHEDULE`.
+`MIN_FREE_DISK_GB`, `REQUEST_TIMEOUT_MS`, `REQUEST_TIMEOUT_FIRST_MS`, `REQUEST_TIMEOUT_RETRY_MS`,
+`CRAWL_START_DATE`, `CRAWL_SCHEDULE`.

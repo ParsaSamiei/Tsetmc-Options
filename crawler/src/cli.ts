@@ -445,6 +445,7 @@ function makeLoopContext(flags: {
       baseUrl: config.TSETMC_BASE_URL,
       fetch: fetcher,
       firstTimeoutMs: config.REQUEST_TIMEOUT_FIRST_MS,
+      retryTimeoutMs: config.REQUEST_TIMEOUT_RETRY_MS,
       offline: flags.offline,
       dryRun: flags.dryRun,
     }),

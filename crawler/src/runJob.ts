@@ -26,16 +26,19 @@ function yyyymmddOf(date: Date | null): string {
 }
 
 /**
- * Hangs are server stalls, not slow files: 350 of 363 observed timeouts were first attempts,
- * and a retry almost never hangs again. The first attempt therefore gets a short budget; a
- * retry keeps the fetcher's full default so large tick files that legitimately need 10–20 s
- * still complete instead of being aborted on every attempt.
+ * Hangs are server stalls, not slow files. Across 13,181 large (>=10 KB) tick responses the p99
+ * was 459 ms and only 0.02% took over 5 s, yet 20 s retry timeouts consumed ~90% of the crawl's
+ * wall-clock. Both budgets are therefore short: the first attempt gets firstTimeoutMs and a retry
+ * gets retryTimeoutMs. A genuinely slow file that exceeds its budget is aborted and retried (up to
+ * MAX_ATTEMPTS), which the logs show succeeds quickly. An undefined budget falls back to the
+ * fetcher's uniform REQUEST_TIMEOUT_MS.
  */
 export function attemptTimeoutMs(
   attempts: number,
   firstTimeoutMs: number | undefined,
+  retryTimeoutMs: number | undefined,
 ): number | undefined {
-  return attempts <= 1 ? firstTimeoutMs : undefined;
+  return attempts <= 1 ? firstTimeoutMs : retryTimeoutMs;
 }
 
 /** One claimed job, one unit of work. Everything I/O-heavy lives behind this call. */
@@ -45,13 +48,18 @@ export function buildJobRunner(opts: {
   baseUrl: string;
   fetch: FetchFn;
   firstTimeoutMs?: number;
+  retryTimeoutMs?: number;
   offline: boolean;
   dryRun: boolean;
 }): JobRunner {
   return async (job) => {
     const fetch: FetchFn = (url) =>
       opts.fetch(url, {
-        timeoutMs: attemptTimeoutMs(job.attempts, opts.firstTimeoutMs),
+        timeoutMs: attemptTimeoutMs(
+          job.attempts,
+          opts.firstTimeoutMs,
+          opts.retryTimeoutMs,
+        ),
       });
     if (job.kind === "DISCOVER_DAY") {
       const yyyymmdd = yyyymmddOf(job.date);
