@@ -17,6 +17,8 @@ export type CliFlags = {
   last?: number;
   /** `--no-post` keeps `crawl` on the network step only */
   noPost: boolean;
+  /** `--reset` truncates every table before `ingest` rebuilds from the raw store */
+  reset: boolean;
   help: boolean;
 };
 
@@ -32,6 +34,7 @@ export function parseFlags(argv: string[]): CliFlags {
     autostart: false,
     resumeAfterBlock: false,
     noPost: false,
+    reset: false,
     help: command === "help" || command === "--help" || command === "-h",
   };
   for (let i = 0; i < rest.length; i += 1) {
@@ -66,6 +69,7 @@ export function parseFlags(argv: string[]): CliFlags {
     else if (token === "--autostart") flags.autostart = true;
     else if (token === "--resume-after-block") flags.resumeAfterBlock = true;
     else if (token === "--no-post") flags.noPost = true;
+    else if (token === "--reset") flags.reset = true;
     else if (token === "--help" || token === "-h") flags.help = true;
   }
   return flags;

@@ -65,6 +65,7 @@ import {
 } from "@/lib/queries/quality";
 import { buildCandles, dayBounds } from "./candles";
 import { isTimeframe, TIMEFRAMES } from "@/lib/candles";
+import { ingestRaw } from "./ingest";
 
 const HELP = `tsetmc-options crawler
 
@@ -77,12 +78,13 @@ const HELP = `tsetmc-options crawler
   npm run crawler -- crawl --kind TICKS --limit 200 --ignore-market-hours
   npm run crawler -- work --autostart
   npm run crawler -- clean --limit 50
+  npm run crawler -- ingest --reset             rebuild the whole DB from raw files, offline
   npm run crawler -- quality
   npm run crawler -- candles --tf M5
   npm run crawler -- status
 
 Flags: --from --to --last --limit --insCode --kind --offline --dry-run --ignore-market-hours
-       --all-days --watch --autostart --resume-after-block --no-post
+       --all-days --watch --autostart --resume-after-block --no-post --reset
 `;
 
 function printJson(value: unknown): void {
@@ -836,6 +838,54 @@ async function cmdClean(): Promise<void> {
   }
 }
 
+/**
+ * Rebuild the database from the raw gzip store, offline (docs/00 constraint 2). `--reset` truncates
+ * every table first, so this doubles as the disaster-recovery path after the database volume is
+ * lost: the raw files on disk are the source of truth. No request leaves the machine, so the
+ * market-hours and schedule guards do not apply.
+ */
+async function cmdIngest(): Promise<void> {
+  const flags = parseFlags(process.argv.slice(2));
+  const config = env();
+  mkdirSync(config.RAW_DATA_DIR, { recursive: true });
+  if (flags.reset && !flags.dryRun) {
+    await prisma.$executeRawUnsafe(
+      'TRUNCATE TABLE "Tick","Candle","QualityReport","DailyBar","RawFile","CrawlJob","Instrument","Underlying","CrawlControl" RESTART IDENTITY CASCADE',
+    );
+  }
+  const pool = openPool(config.DATABASE_URL);
+  try {
+    const summary = await ingestRaw({
+      prisma,
+      pool,
+      rawRoot: config.RAW_DATA_DIR,
+      dryRun: flags.dryRun,
+      onProgress: (stage, done, total) => {
+        if (done === total || done % 1000 === 0) {
+          process.stderr.write(`\r${stage}: ${done}/${total}   `);
+        }
+      },
+    });
+    if (!flags.dryRun) {
+      // Discover enqueues identity jobs; ingest fulfils them offline, so drain them honestly.
+      await prisma.crawlJob.updateMany({
+        where: { status: { in: ["PENDING", "RUNNING"] } },
+        data: { status: "DONE", finishedAt: new Date() },
+      });
+      process.stderr.write("\n");
+    }
+    printJson({
+      command: "ingest",
+      dryRun: flags.dryRun,
+      reset: flags.reset,
+      ...summary,
+      registry: await registryCounts(prisma),
+    });
+  } finally {
+    await pool.end();
+  }
+}
+
 async function cmdQuality(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const config = env();
@@ -913,6 +963,7 @@ async function main(): Promise<void> {
     else if (flags.command === "crawl") await cmdCrawl();
     else if (flags.command === "work") await cmdWork();
     else if (flags.command === "clean") await cmdClean();
+    else if (flags.command === "ingest") await cmdIngest();
     else if (flags.command === "quality") await cmdQuality();
     else if (flags.command === "candles") await cmdCandles();
     else if (flags.command === "status") await cmdStatus();

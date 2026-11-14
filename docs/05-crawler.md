@@ -18,18 +18,19 @@ was measured live on 2026-11-12: 8 req/s sustained with zero blocks (`api-findin
 
 Run as `npm run crawler -- <command>`:
 
-| Command    | Does                                                                                                                                                                                                                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discover` | for each day since 1402, fetch the list of traded instruments; keep option candidates                                                                                                                                                                                                   |
-| `info`     | fetch identity/details for each unique option insCode; classify; link to underlying                                                                                                                                                                                                     |
-| `daily`    | fetch daily history per option; fill `DailyBar`                                                                                                                                                                                                                                         |
-| `plan`     | enqueue `TICKS` jobs for every (contract, day) where `DailyBar.tradeCount > 0` (`--last 10` = the ten newest traded days)                                                                                                                                                               |
-| `crawl`    | with `--last N`/`--from`: queue that range like the page's preset, then process pending jobs (all kinds, or `--kind TICKS`) under the guards; then clean, rebuild candles and re-plan ticks for the days it fetched (`--no-post` skips the finish)                                      |
-| `work`     | long-running worker: polls `CrawlControl`, processes jobs while `RUNNING`, obeys guards and schedule, writes a heartbeat (`--autostart` sets `RUNNING` at launch, for use before the web UI exists). `npm run dev` runs one next to the web app; `npm run dev:web` starts the app alone |
-| `clean`    | parse raw files into `Tick` + `QualityReport` (no network; see `06`)                                                                                                                                                                                                                    |
-| `candles`  | rebuild `Candle` from `Tick` for `--tf M1/M5/M15/H1` (default: all four), Tehran-aligned buckets                                                                                                                                                                                        |
-| `quality`  | print/export coverage report                                                                                                                                                                                                                                                            |
-| `status`   | queue counts, rate, ETA, disk usage                                                                                                                                                                                                                                                     |
+| Command    | Does                                                                                                                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `discover` | for each day since 1402, fetch the list of traded instruments; keep option candidates                                                                                                                                                                                                                      |
+| `info`     | fetch identity/details for each unique option insCode; classify; link to underlying                                                                                                                                                                                                                        |
+| `daily`    | fetch daily history per option; fill `DailyBar`                                                                                                                                                                                                                                                            |
+| `plan`     | enqueue `TICKS` jobs for every (contract, day) where `DailyBar.tradeCount > 0` (`--last 10` = the ten newest traded days)                                                                                                                                                                                  |
+| `crawl`    | with `--last N`/`--from`: queue that range like the page's preset, then process pending jobs (all kinds, or `--kind TICKS`) under the guards; then clean, rebuild candles and re-plan ticks for the days it fetched (`--no-post` skips the finish)                                                         |
+| `work`     | long-running worker: polls `CrawlControl`, processes jobs while `RUNNING`, obeys guards and schedule, writes a heartbeat (`--autostart` sets `RUNNING` at launch, for use before the web UI exists). `npm run dev` runs one next to the web app; `npm run dev:web` starts the app alone                    |
+| `clean`    | parse raw files into `Tick` + `QualityReport` (no network; see `06`)                                                                                                                                                                                                                                       |
+| `ingest`   | rebuild the **whole** database from the raw store, offline: discover/info/daily back into instruments + bars, recreate the `TICKS` `RawFile` index from disk, then `clean` + `candles`. `--reset` truncates every table first (disaster recovery after the DB volume is lost); `--dry-run` previews counts |
+| `candles`  | rebuild `Candle` from `Tick` for `--tf M1/M5/M15/H1` (default: all four), Tehran-aligned buckets                                                                                                                                                                                                           |
+| `quality`  | print/export coverage report                                                                                                                                                                                                                                                                               |
+| `status`   | queue counts, rate, ETA, disk usage                                                                                                                                                                                                                                                                        |
 
 Common flags: `--from 2025-03-21 --to ...` (Gregorian), `--underlying <symbol>`, `--limit N`
 (for small slices and tests), `--dry-run`, `--ignore-market-hours` (only for tiny tests),
@@ -238,6 +239,21 @@ data/raw/discover/{yyyymmdd}.json.gz
   Step 1 shows they matter; the body itself is never modified.
 - Validate shape **after** saving: JSON parses and expected key exists (e.g. `tradeHistory`). An empty
   list is valid ("no trades"). A missing key is an error (record it, still keep the raw file).
+
+### Rebuilding from raw (disaster recovery)
+
+Because the raw store is the source of truth, the whole database can be rebuilt from it with no
+network — `npm run crawler -- ingest --reset`. This is the recovery path when the Postgres volume is
+lost (e.g. Docker Desktop storage wiped): the gzip files on the host survive, and `ingest` replays
+them through the same offline processors a crawl uses.
+
+Order: `discover` → `info` → `daily` rebuild instruments, underlyings and daily bars (and their
+`RawFile` rows); then the `TICKS` `RawFile` index is recreated from the files on disk; then `clean`
+(`Tick` + `QualityReport`) and `candles`. The index step is needed because `clean` reads tick files
+_through_ `RawFile`, and only the online tick fetcher normally writes that index. A kept failure body
+that is not JSON (a timeout message) is indexed `httpStatus: 0` so `clean` skips it rather than
+parsing it as trades. Every step upserts or delete-and-rewrites, so a rerun is harmless; `--dry-run`
+previews the file counts without writing.
 
 ## Disk and laptop concerns (MacBook)
 
