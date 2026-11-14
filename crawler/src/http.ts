@@ -43,6 +43,9 @@ export function createFetcher(opts: {
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      // status 0 means the fetch threw (timeout, network reset) and no server body arrived. The
+      // message is a diagnostic, NOT a response body: callers must retry without persisting it as
+      // raw (see processTicksDay), or the raw store fills with error text the cleaner can't read.
       return { status: 0, body: message, kind: "retryable" };
     }
   };

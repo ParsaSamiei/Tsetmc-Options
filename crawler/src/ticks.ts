@@ -50,6 +50,19 @@ export async function processTicksDay(opts: {
     };
   }
 
+  // A transport failure (status 0) is not an HTTP response: the fetch threw before any server
+  // body arrived, so `fetched.body` is just the JS error message. Storing it here polluted the
+  // raw store with text like "The operation was aborted due to timeout" (2,029 files), which the
+  // cleaner skips forever because it only reads httpStatus 200. Retry without persisting. Real
+  // error responses (an empty 500, an HTML page) carry a status >= 100 and are still kept below.
+  if (fetched.status === 0) {
+    throw new CrawlError(
+      "retryable",
+      0,
+      `ticks ${opts.insCode}/${opts.yyyymmdd} transport failure: ${fetched.body}`,
+    );
+  }
+
   const stored = writeGzipAtomic(
     opts.rawRoot,
     ticksRelative(opts.insCode, opts.yyyymmdd),
