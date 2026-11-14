@@ -174,8 +174,10 @@ RETURNING *;
 
 ## Market-hours guard
 
-- Heavy crawling is **not allowed 09:00–12:30 Asia/Tehran**. During that window the crawler sleeps
-  (and logs why) instead of requesting, unless `--ignore-market-hours` is passed for a tiny test.
+- Heavy crawling is **not allowed 09:00–12:30 Asia/Tehran on trading days** (Saturday–Wednesday).
+  During that window the crawler sleeps (and logs why) instead of requesting, unless
+  `--ignore-market-hours` is passed for a tiny test. On Thursday and Friday the market is closed, so
+  there is no live trading to protect and the crawl may run all day.
 - Compute Tehran time with the fixed offset +03:30 (no DST). Test the function.
 
 ## Worker mode, schedule and web control

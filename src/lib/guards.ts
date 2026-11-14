@@ -2,7 +2,11 @@ import { statfsSync } from "node:fs";
 import { tehranWallClock } from "@/lib/time";
 
 export function isTehranMarketHours(now = new Date()): boolean {
-  const { hour, minute } = tehranWallClock(now);
+  const { hour, minute, weekday } = tehranWallClock(now);
+  // TSETMC trades Saturday–Wednesday; Thursday (4) and Friday (5) are closed. The blackout exists
+  // to protect live trading, so on a closed day there is nothing to protect and the crawl may run
+  // all day. weekday is JS getUTCDay(): 0 = Sunday … 6 = Saturday.
+  if (weekday === 4 || weekday === 5) return false;
   const minutes = hour * 60 + minute;
   return minutes >= 9 * 60 && minutes < 12 * 60 + 30;
 }

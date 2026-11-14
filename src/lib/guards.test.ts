@@ -17,6 +17,7 @@ describe("backoffMs", () => {
 });
 
 describe("isTehranMarketHours", () => {
+  // 2026-10-18 is a Sunday, a trading day.
   it("blocks 09:00–12:30 Tehran and allows 12:30", () => {
     expect(isTehranMarketHours(new Date("2026-10-18T05:30:00.000Z"))).toBe(
       true,
@@ -27,6 +28,19 @@ describe("isTehranMarketHours", () => {
     expect(isTehranMarketHours(new Date("2026-10-18T05:29:00.000Z"))).toBe(
       false,
     );
+  });
+
+  it("runs all day Thursday and Friday, when the market is closed", () => {
+    // 05:30Z = 09:00 Tehran, inside the window on a trading day.
+    expect(isTehranMarketHours(new Date("2026-11-12T05:30:00.000Z"))).toBe(
+      false,
+    ); // Thursday
+    expect(isTehranMarketHours(new Date("2026-11-13T05:30:00.000Z"))).toBe(
+      false,
+    ); // Friday
+    expect(isTehranMarketHours(new Date("2026-11-14T05:30:00.000Z"))).toBe(
+      true,
+    ); // Saturday
   });
 });
 
