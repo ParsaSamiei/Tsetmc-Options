@@ -52,7 +52,9 @@ export type QualityMetrics = {
   gapTotal: number;
 };
 
-/** Days the daily file says were traded; `withRaw` is the honest numerator for coverage. */
+/** Days the daily file says were traded; `withRaw` is the honest numerator for coverage.
+ * A 502 HTML error page stored as the raw is not a tick file, so only httpStatus=200 counts —
+ * the same rule the cleaner's MISSING_RAW report uses. */
 async function dayCoverage(
   prisma: PrismaClient,
 ): Promise<{ tradingDays: number; tradingDaysWithRaw: number }> {
@@ -63,6 +65,7 @@ async function dayCoverage(
            count(*) FILTER (WHERE EXISTS (
              SELECT 1 FROM "RawFile" r
              WHERE r."kind" = 'TICKS' AND r."insCode" = i."insCode" AND r."date" = d."date"
+               AND r."httpStatus" = 200
            ))::bigint AS with_raw
     FROM "DailyBar" d
     JOIN "Instrument" i ON i."id" = d."instrumentId"
