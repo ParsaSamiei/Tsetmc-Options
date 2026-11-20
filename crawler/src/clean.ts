@@ -259,6 +259,10 @@ export async function cleanTicks(opts: {
  * An error body kept as raw (a 502 HTML page) is not a tick payload, so a day whose only raw is
  * one of those is just as missing. A day that already has a real report keeps it: a failed
  * re-fetch must not erase the last good cleaning while its Tick rows still stand.
+ *
+ * `matchRatio` is NULL, not 0: with no ticks there is nothing to compare, so a missing day is
+ * "not comparable" rather than "0% match". It stays a MISSING_RAW gap (and still counts against
+ * coverage), but it does not drag down the excellent ratio, which judges only days we have data for.
  */
 export async function reportMissingRaw(
   prisma: PrismaClient,
@@ -270,7 +274,7 @@ export async function reportMissingRaw(
       ("instrumentId", "date", "status", "ticksParsed", "ticksRejected",
        "dailyTradeCount", "matchRatio", "notes", "computedAt")
     SELECT d."instrumentId", d."date", 'MISSING_RAW'::"QualityStatus", 0, 0,
-           d."tradeCount", 0, 'daily row has trades but no raw tick file', now()
+           d."tradeCount", NULL, 'daily row has trades but no raw tick file', now()
     FROM "DailyBar" d
     JOIN "Instrument" i ON i."id" = d."instrumentId"
     WHERE d."tradeCount" > 0
@@ -292,7 +296,7 @@ export async function reportMissingRaw(
       "ticksParsed" = 0,
       "ticksRejected" = 0,
       "dailyTradeCount" = EXCLUDED."dailyTradeCount",
-      "matchRatio" = 0,
+      "matchRatio" = NULL,
       "notes" = EXCLUDED."notes",
       "computedAt" = now()
   `;

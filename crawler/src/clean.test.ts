@@ -341,6 +341,8 @@ it("MISSING_RAW covers traded days that have no raw file at all", async ({
   });
   expect(gap?.status).toBe("MISSING_RAW");
   expect(gap?.dailyTradeCount).toBe(11);
+  // no ticks means nothing to compare: NULL, not a fake 0% match that would sink the excellent ratio
+  expect(gap?.matchRatio).toBeNull();
 
   // re-running is idempotent: the same row is updated, not duplicated
   expect(await reportMissingRaw(db.prisma, {})).toBe(1);
