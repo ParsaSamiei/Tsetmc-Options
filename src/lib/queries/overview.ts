@@ -59,19 +59,23 @@ export async function expiriesForUnderlying(
 
 export type DayBucket = { date: string; ticks: number };
 
-/** Days that have ticks for one underlying, used by the chain day picker. */
+/**
+ * Days that have ticks for one underlying, used by the chain day picker. Sums the cleaner's
+ * per-day counts from `QualityReport` (written in the same transaction as the ticks) instead of
+ * aggregating every tick row of every contract — that scan took seconds on a liquid underlying.
+ */
 export async function daysForUnderlying(
   prisma: PrismaClient,
   underlyingId: number,
   limit = 60,
 ): Promise<DayBucket[]> {
   const rows = await prisma.$queryRaw<{ date: Date; ticks: bigint }[]>`
-    SELECT (t.ts AT TIME ZONE 'UTC')::date AS "date", count(*)::bigint AS ticks
-    FROM "Tick" t
-    JOIN "Instrument" i ON i."id" = t."instrumentId"
-    WHERE i."underlyingId" = ${underlyingId}
-    GROUP BY "date"
-    ORDER BY "date" DESC
+    SELECT q."date", sum(q."ticksParsed")::bigint AS ticks
+    FROM "QualityReport" q
+    JOIN "Instrument" i ON i."id" = q."instrumentId"
+    WHERE i."underlyingId" = ${underlyingId} AND q."ticksParsed" > 0
+    GROUP BY q."date"
+    ORDER BY q."date" DESC
     LIMIT ${limit}
   `;
   return rows

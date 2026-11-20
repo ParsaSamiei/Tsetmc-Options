@@ -54,8 +54,8 @@ export async function listInstruments(
     ${opts.strikeMin !== undefined ? Prisma.sql`AND i."strike" >= ${opts.strikeMin}` : Prisma.empty}
     ${opts.strikeMax !== undefined ? Prisma.sql`AND i."strike" <= ${opts.strikeMax}` : Prisma.empty}
     ${opts.q ? Prisma.sql`AND (i."symbol" ILIKE ${"%" + opts.q + "%"} OR i."insCode" ILIKE ${"%" + opts.q + "%"} OR i."name" ILIKE ${"%" + opts.q + "%"})` : Prisma.empty}
-    ${opts.hasTicks === true ? Prisma.sql`AND EXISTS (SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id")` : Prisma.empty}
-    ${opts.hasTicks === false ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id")` : Prisma.empty}
+    ${opts.hasTicks === true ? Prisma.sql`AND EXISTS (SELECT 1 FROM "QualityReport" q WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0)` : Prisma.empty}
+    ${opts.hasTicks === false ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "QualityReport" q WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0)` : Prisma.empty}
   `;
 
   const counts = await prisma.$queryRaw<{ total: bigint }[]>`
@@ -66,8 +66,9 @@ export async function listInstruments(
   `;
 
   const offset = (opts.page - 1) * opts.pageSize;
-  // Tick counts come from a lateral join over the page only; aggregating the whole tick table
-  // for every row would scan millions of rows to return fifty.
+  // Tick counts come from a lateral join over the page only, and from `QualityReport` rather
+  // than `Tick`: the cleaner writes each day's ticks and its `ticksParsed` count in one
+  // transaction, so the sums equal the stored rows without scanning millions of them (docs/06).
   const rows = await prisma.$queryRaw<InstrumentRow[]>`
     WITH filtered AS (
       SELECT i."id"
@@ -87,9 +88,9 @@ export async function listInstruments(
     JOIN "Instrument" i ON i."id" = f."id"
     LEFT JOIN "Underlying" u ON u."id" = i."underlyingId"
     LEFT JOIN LATERAL (
-      SELECT count(*)::bigint AS ticks,
-             count(DISTINCT (ts AT TIME ZONE 'UTC')::date)::bigint AS days
-      FROM "Tick" WHERE "instrumentId" = i."id"
+      SELECT coalesce(sum("ticksParsed"), 0)::bigint AS ticks,
+             count(*) FILTER (WHERE "ticksParsed" > 0)::bigint AS days
+      FROM "QualityReport" WHERE "instrumentId" = i."id"
     ) td ON true
     ORDER BY i."symbol", i."strike", i."optionType"
   `;
@@ -126,8 +127,9 @@ export async function instrumentDetail(
     FROM "Instrument" i
     LEFT JOIN "Underlying" u ON u."id" = i."underlyingId"
     LEFT JOIN (
-      SELECT "instrumentId", count(*)::bigint AS ticks, count(DISTINCT (ts AT TIME ZONE 'UTC')::date)::bigint AS days
-      FROM "Tick" WHERE "instrumentId" = ${id} GROUP BY "instrumentId"
+      SELECT "instrumentId", coalesce(sum("ticksParsed"), 0)::bigint AS ticks,
+             count(*) FILTER (WHERE "ticksParsed" > 0)::bigint AS days
+      FROM "QualityReport" WHERE "instrumentId" = ${id} GROUP BY "instrumentId"
     ) td ON td."instrumentId" = i."id"
     LEFT JOIN (
       SELECT "instrumentId", count(*)::bigint AS days FROM "DailyBar" WHERE "instrumentId" = ${id} GROUP BY "instrumentId"
@@ -158,25 +160,26 @@ export type DayRow = {
   qualityStatus: string | null;
 };
 
-/** The day picker only wants days that actually have ticks. */
+/**
+ * The day picker only wants days that actually have ticks. `QualityReport` holds exactly those
+ * days (`ticksParsed > 0`) with their counts, written in the same transaction as the ticks, so
+ * this is one index range on a small table instead of a scan of the contract's whole tick history.
+ */
 export async function daysWithTicks(
   prisma: PrismaClient,
   instrumentId: number,
 ): Promise<DayRow[]> {
   const rows = await prisma.$queryRaw<
-    { date: Date; ticks: bigint; qualityStatus: string | null }[]
+    { date: Date; ticks: number; qualityStatus: string }[]
   >`
-    SELECT d."date", d."ticks", q."status"::text AS "qualityStatus"
-    FROM (
-      SELECT (ts AT TIME ZONE 'UTC')::date AS "date", count(*)::bigint AS "ticks"
-      FROM "Tick" WHERE "instrumentId" = ${instrumentId} GROUP BY 1
-    ) d
-    LEFT JOIN "QualityReport" q ON q."instrumentId" = ${instrumentId} AND q."date" = d."date"
-    ORDER BY d."date"
+    SELECT "date", "ticksParsed" AS "ticks", "status"::text AS "qualityStatus"
+    FROM "QualityReport"
+    WHERE "instrumentId" = ${instrumentId} AND "ticksParsed" > 0
+    ORDER BY "date"
   `;
   return rows.map((row) => ({
     date: row.date.toISOString().slice(0, 10),
-    ticks: Number(row.ticks),
+    ticks: row.ticks,
     qualityStatus: row.qualityStatus,
   }));
 }
@@ -223,7 +226,8 @@ export async function listUnderlyings(
     SELECT u."id", u."insCode", u."symbol", u."name",
            count(i."id")::int AS contracts,
            count(i."id") FILTER (WHERE EXISTS (
-             SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id"
+             SELECT 1 FROM "QualityReport" q
+             WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0
            ))::int AS "contractsWithTicks"
     FROM "Underlying" u
     LEFT JOIN "Instrument" i ON i."underlyingId" = u."id"

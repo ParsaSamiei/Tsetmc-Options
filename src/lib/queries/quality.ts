@@ -74,13 +74,19 @@ async function dayCoverage(
   };
 }
 
+/**
+ * Tick totals from `QualityReport`, not from `Tick`: counting 80M+ tick rows took ~20 s per page
+ * load. The cleaner writes each day's ticks and its `ticksParsed` count in one transaction
+ * (crawler/src/clean.ts), so the sums are exactly the stored row counts — verified against
+ * `count(*)` on the whole table. See docs/06 "Tick counts come from the quality report".
+ */
 async function tickTotals(
   prisma: PrismaClient,
 ): Promise<{ total: number; instruments: number }> {
   const rows = await prisma.$queryRaw<{ total: bigint; instruments: bigint }[]>`
-    SELECT count(*)::bigint AS total,
-           count(DISTINCT "instrumentId")::bigint AS instruments
-    FROM "Tick"
+    SELECT coalesce(sum("ticksParsed"), 0)::bigint AS total,
+           count(DISTINCT "instrumentId") FILTER (WHERE "ticksParsed" > 0)::bigint AS instruments
+    FROM "QualityReport"
   `;
   return {
     total: Number(rows[0]?.total ?? 0),
@@ -141,10 +147,13 @@ async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
 /** The course target: every contract expiring in 1403 or earlier has at least one tick. */
 async function expiredContractsCovered(prisma: PrismaClient): Promise<boolean> {
   const first1404 = jalaliYmdToIso(1404, 1, 1);
+  // "Has a tick" reads the quality report for the same reason as `tickTotals`: one indexed
+  // probe per contract into a 246k-row table instead of into 80M+ tick rows.
   const rows = await prisma.$queryRaw<{ total: bigint; covered: bigint }[]>`
     SELECT count(*)::bigint AS total,
            count(*) FILTER (WHERE EXISTS (
-             SELECT 1 FROM "Tick" t WHERE t."instrumentId" = i."id"
+             SELECT 1 FROM "QualityReport" q
+             WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0
            ))::bigint AS covered
     FROM "Instrument" i
     WHERE i."expiry" IS NOT NULL AND i."expiry" < ${first1404}::date
