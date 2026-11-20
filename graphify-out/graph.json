@@ -8109,14 +8109,14 @@
             "callee": "$executeRaw",
             "receiver_type": "PrismaClient",
             "lang": "typescript",
-            "line": "L295",
+            "line": "L299",
             "file": "crawler/src/clean.ts"
           }
         ]
       },
       "norm_label": "reportmissingraw()",
       "source_file": "crawler/src/clean.ts",
-      "source_location": "L290"
+      "source_location": "L294"
     },
     {
       "id": "crawler_src_copy_copyticks",
@@ -17613,7 +17613,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "crawler/src/clean.ts",
-      "source_location": "L294",
+      "source_location": "L298",
       "weight": 1.0
     },
     {
@@ -50719,7 +50719,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "crawler/src/clean.ts",
-      "source_location": "L290",
+      "source_location": "L294",
       "weight": 1.0
     },
     {
@@ -65156,5 +65156,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "a19ae69e05594527f14361281bd2e2221b07da38"
+  "built_at_commit": "9a34fa1ddb91b964038012b5436d7f7d898b59b3"
 }

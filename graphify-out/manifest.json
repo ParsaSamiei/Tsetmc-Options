@@ -18,15 +18,15 @@
     "semantic_hash": ""
   },
   "crawler/src/clean.test.ts": {
-    "mtime": 1795204514.8500917,
-    "seen": 1795204674.067601,
-    "ast_hash": "80ad3b82c56efd58555f190dfacc8389",
+    "mtime": 1795205926.5328999,
+    "seen": 1795206004.311876,
+    "ast_hash": "06e9e105d150ae0a5ca72f305c89132c",
     "semantic_hash": ""
   },
   "crawler/src/clean.ts": {
-    "mtime": 1795204514.9164536,
-    "seen": 1795204674.067602,
-    "ast_hash": "a7a4463dc6fac1a29a5bbc9178226bb1",
+    "mtime": 1795205983.4306717,
+    "seen": 1795206004.311877,
+    "ast_hash": "4948e626154eac054dc61873fa85e343",
     "semantic_hash": ""
   },
   "crawler/src/cli.ts": {
