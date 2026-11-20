@@ -1,9 +1,11 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { PageShell } from "@/components/PageShell";
 import { StatCard } from "@/components/StatCard";
 import { QualityBadge } from "@/components/QualityBadge";
 import { DataTable } from "@/components/DataTable";
 import { EmptyState } from "@/components/States";
+import { SectionSkeleton, TableSkeleton } from "@/components/Skeleton";
 import { prisma } from "@/lib/db";
 import { fa } from "@/lib/fa";
 import {
@@ -115,7 +117,21 @@ export default async function HomePage() {
       {empty ? (
         <EmptyState title={fa.noData} hint={fa.noDataHint} />
       ) : (
-        <QualitySections />
+        // The quality summary is the heaviest query on the page; stream it so the day panel
+        // and the headline figures above are usable while it computes.
+        <Suspense
+          fallback={
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+              <SectionSkeleton />
+              <SectionSkeleton />
+              <div className="lg:col-span-2">
+                <TableSkeleton rows={5} columns={5} />
+              </div>
+            </div>
+          }
+        >
+          <QualitySections />
+        </Suspense>
       )}
 
       <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm leading-[22px]">
@@ -440,7 +456,9 @@ function LastDayPanel({ last }: { last: LastDay }) {
 }
 
 async function QualitySections() {
-  const metrics = await collectQuality(prisma);
+  // The table below renders ten rows; asking for the default 2000 gap rows would fetch and
+  // decode two hundred times more than the page shows.
+  const metrics = await collectQuality(prisma, { gapLimit: 10 });
   const checks = [
     {
       label: fa.overview.coverage,
