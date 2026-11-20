@@ -18,15 +18,15 @@
     "semantic_hash": ""
   },
   "crawler/src/clean.test.ts": {
-    "mtime": 1793207051.2389266,
-    "seen": 1793207456.7446048,
-    "ast_hash": "ba989f0bf0a7cbfe0f4ba1c7bee53850",
+    "mtime": 1795204514.8500917,
+    "seen": 1795204674.067601,
+    "ast_hash": "80ad3b82c56efd58555f190dfacc8389",
     "semantic_hash": ""
   },
   "crawler/src/clean.ts": {
-    "mtime": 1794890872.0037084,
-    "seen": 1794892609.812733,
-    "ast_hash": "51ad69f7ed698f63443a41689c7edc28",
+    "mtime": 1795204514.9164536,
+    "seen": 1795204674.067602,
+    "ast_hash": "a7a4463dc6fac1a29a5bbc9178226bb1",
     "semantic_hash": ""
   },
   "crawler/src/cli.ts": {
@@ -858,9 +858,9 @@
     "semantic_hash": ""
   },
   "src/lib/queries/quality.ts": {
-    "mtime": 1795192772.4797256,
-    "seen": 1795192870.679007,
-    "ast_hash": "f9b0c222faf4bb91091dd397cbb2c9e0",
+    "mtime": 1795200560.3883812,
+    "seen": 1795204674.071025,
+    "ast_hash": "c5d36899d9417c14c07f0f034df5015b",
     "semantic_hash": ""
   },
   "src/lib/queries/ticks.ts": {
@@ -1359,6 +1359,24 @@
     "mtime": 1794948006.3306267,
     "seen": 1794948198.825261,
     "ast_hash": "8341205ed5acfbe47c2d3af254e2115c",
+    "semantic_hash": ""
+  },
+  "scripts/qualityStatus.ts": {
+    "mtime": 1795204553.1833024,
+    "seen": 1795204674.068876,
+    "ast_hash": "4498050490dc7c57b7a3b49b66cec634",
+    "semantic_hash": ""
+  },
+  "scripts/repairQuality.ts": {
+    "mtime": 1795204543.5349178,
+    "seen": 1795204674.068877,
+    "ast_hash": "461c47c6a690524fd4bbcdb9632bf8c4",
+    "semantic_hash": ""
+  },
+  "scripts/requeueFailed.ts": {
+    "mtime": 1795204553.1900115,
+    "seen": 1795204674.0688782,
+    "ast_hash": "21ab6bf3113539ef133ba1e690b720f0",
     "semantic_hash": ""
   }
 }
