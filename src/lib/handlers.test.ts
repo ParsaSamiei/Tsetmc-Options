@@ -142,6 +142,9 @@ beforeAll(async () => {
       tradeCount: 3,
     },
   });
+  // The cleaner writes ticks and their quality row in one transaction, so a day with ticks
+  // always has `ticksParsed` matching them; the MISSING_RAW legacy-note row belongs to a
+  // contract that never traded (3), not to the put whose tick the chain/stream tests read.
   await db.prisma.qualityReport.createMany({
     data: [
       {
@@ -156,6 +159,16 @@ beforeAll(async () => {
       },
       {
         instrumentId: putId,
+        date: new Date(`${DAY}T00:00:00.000Z`),
+        status: "OK",
+        ticksParsed: 1,
+        ticksRejected: 0,
+        dailyTradeCount: 1,
+        matchRatio: 1,
+        notes: encodeQualityNotes({ notes: [], rejected: emptyRejections() }),
+      },
+      {
+        instrumentId: farId,
         date: new Date(`${DAY}T00:00:00.000Z`),
         status: "MISSING_RAW",
         ticksParsed: 0,
@@ -682,9 +695,9 @@ describe("quality endpoints", () => {
   }: TestContext) => {
     if (!prisma) return skip();
     const body = await (await getQualitySummary(prisma)).json();
-    expect(body.statusDays).toMatchObject({ OK: 1, MISSING_RAW: 1 });
-    expect(body.reportRows).toBe(2);
-    expect(body.daysWithTicks).toBe(1);
+    expect(body.statusDays).toMatchObject({ OK: 2, MISSING_RAW: 1 });
+    expect(body.reportRows).toBe(3);
+    expect(body.daysWithTicks).toBe(2);
     expect(body.ticksTotal).toBe(4);
     expect(body.checks.allUnderlyingsRepresented).toBe(true);
     const year = body.coverageByJalaliYear.find(
@@ -724,8 +737,8 @@ describe("quality endpoints", () => {
     const legacy = await (
       await getQualityInstrument(
         prisma,
-        String(putId),
-        request(`/quality/instruments/${putId}`),
+        String(farId),
+        request(`/quality/instruments/${farId}`),
       )
     ).json();
     expect(legacy.rows[0].notes).toEqual(["raw file is missing"]);
@@ -757,9 +770,10 @@ describe("quality endpoints", () => {
     const all = await (
       await getQualityGaps(prisma, request("/quality/gaps"))
     ).json();
-    expect(all.total).toBe(2);
+    expect(all.total).toBe(3);
     expect(all.rows.map((row: { status: string }) => row.status)).toEqual([
       "MISSING_RAW",
+      "OK",
       "OK",
     ]);
 
@@ -767,7 +781,7 @@ describe("quality endpoints", () => {
       await getQualityGaps(prisma, request("/quality/gaps?status=MISSING_RAW"))
     ).json();
     expect(onlyMissing.rows).toHaveLength(1);
-    expect(onlyMissing.rows[0].insCode).toBe("2");
+    expect(onlyMissing.rows[0].insCode).toBe("3");
 
     expect(
       (await getQualityGaps(prisma, request("/quality/gaps?status=BROKEN")))
@@ -857,9 +871,9 @@ describe("crawl endpoints", () => {
     expect(body.window).toEqual({ from: DAY, to: DAY, limit: 30 });
     expect(body.earliestDay).toBe(DAY);
     expect(body.latestDay).toBe(DAY);
-    // one contract traded that day, two raw files, one report the cleaner wrote, two jobs waiting
+    // one contract traded that day, two raw files, two reports the cleaner wrote, two jobs waiting
     expect(body.days).toEqual([
-      { day: DAY, expected: 1, raw: 2, cleaned: 1, pending: 2 },
+      { day: DAY, expected: 1, raw: 2, cleaned: 2, pending: 2 },
     ]);
     expect(body.totals).toMatchObject({
       tradedDays: 1,
@@ -883,7 +897,7 @@ describe("crawl endpoints", () => {
     const body = await response.json();
     expect(body.window).toEqual({ from: DAY, to: DAY, limit: null });
     expect(body.days).toEqual([
-      { day: DAY, expected: 1, raw: 2, cleaned: 1, pending: 2 },
+      { day: DAY, expected: 1, raw: 2, cleaned: 2, pending: 2 },
     ]);
 
     const reversed = await getCrawlCoverage(
