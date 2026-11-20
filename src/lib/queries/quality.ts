@@ -202,12 +202,35 @@ async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
 /**
  * Everything the `/quality` page and the `quality` CLI show, computed from the database only.
  * Ratios are `null` when there is nothing to divide by, never reported as 100%.
+ *
+ * Results are cached in memory for a minute: the numbers only change when the cleaner runs,
+ * and the home page, the quality page and the API all ask for the same summary. `generatedAt`
+ * keeps the computation time, so a cached answer never claims to be fresher than it is.
  */
+const QUALITY_CACHE_TTL_MS = 60_000;
+const qualityCache = new Map<
+  number,
+  { computedAt: number; metrics: QualityMetrics }
+>();
+
 export async function collectQuality(
   prisma: PrismaClient,
   opts: { gapLimit?: number } = {},
 ): Promise<QualityMetrics> {
   const gapLimit = opts.gapLimit ?? 2000;
+  const cached = qualityCache.get(gapLimit);
+  if (cached && Date.now() - cached.computedAt < QUALITY_CACHE_TTL_MS) {
+    return cached.metrics;
+  }
+  const metrics = await computeQuality(prisma, gapLimit);
+  qualityCache.set(gapLimit, { computedAt: Date.now(), metrics });
+  return metrics;
+}
+
+async function computeQuality(
+  prisma: PrismaClient,
+  gapLimit: number,
+): Promise<QualityMetrics> {
   const statusRows = await prisma.$queryRaw<{ status: string; days: bigint }[]>`
     SELECT status::text AS status, count(*)::bigint AS days
     FROM "QualityReport"
