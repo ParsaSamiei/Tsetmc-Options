@@ -349,6 +349,61 @@ it("MISSING_RAW covers traded days that have no raw file at all", async ({
   ).toBe(1);
 });
 
+it("treats an error-page raw as missing, but a failed re-fetch keeps the last good report", async ({
+  skip,
+}: TestContext) => {
+  if (!db) return skip();
+  await db.reset();
+  // A day whose only raw is a 502 HTML page: no tick payload ever arrived for it.
+  const failedId = await seed(ZHAROM, "<html>502 Bad Gateway</html>", {
+    dailyTradeCount: 5,
+  });
+  await db.prisma.rawFile.update({
+    where: {
+      kind_insCode_date: {
+        kind: "TICKS",
+        insCode: ZHAROM.insCode,
+        date: yyyymmddToUtcDate(DAY),
+      },
+    },
+    data: { httpStatus: 502 },
+  });
+  // A day cleaned successfully once, whose later re-fetch stored a 502 page over the raw.
+  const goodId = await seed(AHROM, fixture("ticks-ahrom-20261017.json"), {
+    dailyTradeCount: 275,
+  });
+  await clean({ insCode: AHROM.insCode });
+  await db.prisma.rawFile.update({
+    where: {
+      kind_insCode_date: {
+        kind: "TICKS",
+        insCode: AHROM.insCode,
+        date: yyyymmddToUtcDate(DAY),
+      },
+    },
+    data: { httpStatus: 502 },
+  });
+
+  await reportMissingRaw(db.prisma, {});
+
+  const failed = await db.prisma.qualityReport.findUnique({
+    where: {
+      instrumentId_date: {
+        instrumentId: failedId,
+        date: yyyymmddToUtcDate(DAY),
+      },
+    },
+  });
+  expect(failed?.status).toBe("MISSING_RAW");
+  const good = await db.prisma.qualityReport.findUnique({
+    where: {
+      instrumentId_date: { instrumentId: goodId, date: yyyymmddToUtcDate(DAY) },
+    },
+  });
+  expect(good?.status).toBe("OK");
+  expect(good?.ticksParsed).toBe(275);
+});
+
 it("aggregates coverage, rejected reasons and gaps for the quality page and exports", async ({
   skip,
 }: TestContext) => {

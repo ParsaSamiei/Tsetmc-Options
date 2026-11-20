@@ -254,8 +254,11 @@ export async function cleanTicks(opts: {
 }
 
 /**
- * Days the daily row says had trades but for which no raw tick file exists are recorded as
- * MISSING_RAW. Honest gaps are a deliverable, not something to average away (docs/06).
+ * Days the daily row says had trades but for which no successful raw tick file exists are
+ * recorded as MISSING_RAW. Honest gaps are a deliverable, not something to average away (docs/06).
+ * An error body kept as raw (a 502 HTML page) is not a tick payload, so a day whose only raw is
+ * one of those is just as missing. A day that already has a real report keeps it: a failed
+ * re-fetch must not erase the last good cleaning while its Tick rows still stand.
  */
 export async function reportMissingRaw(
   prisma: PrismaClient,
@@ -277,6 +280,12 @@ export async function reportMissingRaw(
       AND NOT EXISTS (
         SELECT 1 FROM "RawFile" r
         WHERE r."kind" = 'TICKS' AND r."insCode" = i."insCode" AND r."date" = d."date"
+          AND r."httpStatus" = 200
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "QualityReport" q
+        WHERE q."instrumentId" = d."instrumentId" AND q."date" = d."date"
+          AND q."status" <> 'MISSING_RAW'::"QualityStatus"
       )
     ON CONFLICT ("instrumentId", "date") DO UPDATE SET
       "status" = 'MISSING_RAW'::"QualityStatus",
