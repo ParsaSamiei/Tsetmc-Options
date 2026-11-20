@@ -84,6 +84,19 @@ async function instrumentOr404(prisma: PrismaClient, id: number) {
   return instrumentDetail(prisma, id);
 }
 
+/**
+ * The data endpoints only need to know the contract exists before reading its ticks/candles.
+ * That is one primary-key lookup; computing the full detail (tick/day counts) here made every
+ * page of ticks pay for aggregates it never shows.
+ */
+async function instrumentExists(prisma: PrismaClient, id: number) {
+  const found = await prisma.instrument.findUnique({
+    where: { id },
+    select: { id: true },
+  });
+  return found !== null;
+}
+
 export async function getUnderlyings(prisma: PrismaClient): Promise<Response> {
   try {
     return jsonResponse({ rows: await listUnderlyings(prisma) });
@@ -157,7 +170,7 @@ export async function getDaily(
     if (input.from && input.to && input.from > input.to) {
       return badRequest(["from: must not be after to"]);
     }
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
     const rows = await dailyBars(prisma, {
@@ -178,7 +191,7 @@ export async function getDays(
   try {
     const parsedId = parseId(id);
     if (!parsedId) return badRequest(["id: expected a positive integer"]);
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
     const rows = await daysWithTicks(prisma, parsedId.id);
@@ -213,7 +226,7 @@ export async function getTicks(
         return badRequest(["cursor: not a valid tick cursor"]);
       }
     }
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
 
@@ -250,7 +263,7 @@ export async function getCandles(
     if (!parsed.ok) return badRequest(parsed.issues);
     const input: CandlesInput = parsed.data;
     const range = dayRange(input.from, input.to);
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
     const rows = await listCandles(prisma, {
@@ -284,7 +297,7 @@ export async function getLastPrice(
       new URL(request.url).searchParams,
     );
     if (!parsed.ok) return badRequest(parsed.issues);
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
     const at = new Date(parsed.data.at);
@@ -431,7 +444,7 @@ export async function getQualityInstrument(
     if (!parsedId) return badRequest(["id: expected a positive integer"]);
     const parsed = parseQuery(dailyQuery, new URL(request.url).searchParams);
     if (!parsed.ok) return badRequest(parsed.issues);
-    if (!(await instrumentOr404(prisma, parsedId.id))) {
+    if (!(await instrumentExists(prisma, parsedId.id))) {
       return notFound(`instrument ${id}`);
     }
     const rows = await qualityForInstrument(prisma, {
