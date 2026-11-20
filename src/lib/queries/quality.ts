@@ -183,7 +183,7 @@ async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
     FROM "QualityReport" q
     JOIN "Instrument" i ON i."id" = q."instrumentId"
     WHERE q.status <> 'OK'
-    ORDER BY q."date" DESC, q."dailyTradeCount" DESC NULLS LAST
+    ORDER BY q."date" DESC, q."dailyTradeCount" DESC NULLS LAST, q."instrumentId"
     LIMIT ${limit}
   `;
   return rows.map((row) => ({

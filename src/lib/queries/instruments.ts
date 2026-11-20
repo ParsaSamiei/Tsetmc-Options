@@ -320,7 +320,7 @@ export async function qualityGaps(
     JOIN "Instrument" i ON i."id" = q."instrumentId"
     ${where}
     ORDER BY CASE WHEN q."status" = 'OK'::"QualityStatus" THEN 1 ELSE 0 END,
-             q."date" DESC, i."symbol"
+             q."date" DESC, i."symbol", q."instrumentId"
     LIMIT ${opts.pageSize} OFFSET ${(opts.page - 1) * opts.pageSize}
   `;
   return {
