@@ -19,6 +19,11 @@ course a documented API.
 - Errors: `404` for unknown ids, `500` generic with a logged detail; never leak SQL.
 - Caching: data is mostly static after the crawl; use `Cache-Control: public, max-age=60` for
   read endpoints (except `/api/crawl/status`).
+- As built (performance pass, 2026-11-20): tick/day **counts** are aggregated from `QualityReport`,
+  never from `Tick` (the cleaner writes both in one transaction — see `06`); the `[id]` data
+  endpoints check existence with a single primary-key lookup instead of computing full instrument
+  detail; and `collectQuality` keeps its result in process memory for 60 s (keyed by `gapLimit`),
+  since the numbers only change when the cleaner runs. `generatedAt` stays the computation time.
 - Every endpoint here has a page in the UI at `/cookbook/<slug>` — parameter table, response shape and a
   try-it panel that runs the request against this same origin. `src/lib/cookbook.ts` is the catalogue
   they are generated from, and `cookbook.test.ts` fails if a route handler under `src/app/api/` has no

@@ -63,7 +63,10 @@ appears**. Visual identity (palette, type scale, components) is defined in `12-d
   (client-only) on the pages that need them, so they never land in the global bundle.
 - **Never run `COUNT(*)` on `Tick` (or any huge table) during a page request.** Use cached/precomputed
   summaries: a small `summary` computed by the cleaner/`quality` command and read by the overview
-  page, or the planner estimate (`pg_class.reltuples`) clearly labelled approximate.
+  page, or the planner estimate (`pg_class.reltuples`) clearly labelled approximate. As built
+  (2026-11-20), exact counts come from `QualityReport` — the cleaner writes each day's ticks and
+  their count in one transaction (`06`) — and the overview streams its quality section through
+  Suspense so the day panel is usable while the summary computes.
 - **Aggregate pages were meant to use `revalidate` of a few minutes; as built they are
   `force-dynamic` instead** (see "As built (Step 7)" below). The reason is that `revalidate` makes Next
   prerender the page during `next build`, and the Docker image build has no database to read from. Since

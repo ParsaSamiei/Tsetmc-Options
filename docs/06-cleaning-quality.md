@@ -86,6 +86,13 @@ the cleaner is the normal way to change a validation rule; `--dry-run` reports w
 - `Tick.seq` is the 0-based position **inside the same Tehran second**, in ascending `nTran` order
   (a row without `nTran` keeps its reverse-of-API position rather than a guess). With `ts` it forms
   the primary key, so two trades in one second stay distinct and ordered.
+- **Tick counts come from the quality report.** Because the transaction above writes the day's
+  ticks and its `ticksParsed` together, `QualityReport.ticksParsed` is exactly the number of stored
+  `Tick` rows for that contract-day (verified against `count(*)` on the full table). Every read path
+  that needs a _count_ or a _list of days with ticks_ — instrument list/detail, day pickers, the
+  quality summary, the underlying lists — therefore aggregates `QualityReport` (hundreds of
+  thousands of rows) instead of scanning `Tick` (tens of millions). Only actual tick _content_
+  (tick pages, charts, chain prices, last price) reads `Tick`, through its primary key.
 - `QualityReport.notes` holds a JSON object `{"notes": string[], "rejected": {reason: count}}`
   written by `encodeQualityNotes()`. Readers must also accept a plain sentence, because `MISSING_RAW`
   rows are written from SQL. Storing the per-reason counts is what lets `quality` report the

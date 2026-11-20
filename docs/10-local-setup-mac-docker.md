@@ -59,7 +59,7 @@ In Docker Compose the `DATABASE_URL` host is the service name `db`, not `localho
 
 | Service   | Purpose                                                                             | Profile |
 | --------- | ----------------------------------------------------------------------------------- | ------- |
-| `db`      | PostgreSQL (pinned version), named volume, healthcheck                              | default |
+| `db`      | PostgreSQL (pinned version), named volume, healthcheck, tuned memory (below)        | default |
 | `migrate` | one-shot: `prisma migrate deploy`                                                   | default |
 | `web`     | Next.js production build, waits for `migrate`                                       | default |
 | `seed`    | one-shot: loads `fixtures/seed/` into the DB                                        | `seed`  |
@@ -80,6 +80,24 @@ docker compose --profile seed run --rm seed    # load the small fixture dataset
 docker compose --profile crawl run --rm crawler crawl --limit 200
 docker compose --profile crawl up -d crawler   # keep the worker up so the /crawl buttons do something
 ```
+
+### Postgres memory tuning (2026-11-20)
+
+The database grows past 16 GB, but the stock image keeps only 128 MB in `shared_buffers`, so every
+page touching a different contract re-reads from disk. The `db` service therefore starts postgres
+with `shared_buffers=1GB`, `effective_cache_size=3GB`, `work_mem=16MB`, `maintenance_work_mem=256MB`,
+`random_page_cost=1.1` and `effective_io_concurrency=200` (SSD), sized for the Docker Desktop VM's
+default 4 GB of RAM. If you raise the VM memory in Docker Desktop → Settings → Resources, raise
+`shared_buffers` to ~25% of it and `effective_cache_size` to ~75%. `pg_stat_statements` is preloaded
+and installed by migration `0004`, so slow queries can be ranked with:
+
+```sql
+SELECT calls, mean_exec_time::int AS mean_ms, left(query, 80)
+FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 15;
+```
+
+Changing these flags recreates the `db` container (`docker compose up -d db`); the data lives on
+the `pgdata` volume and is untouched.
 
 ## Seed (implemented)
 
