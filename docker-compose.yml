@@ -1,6 +1,28 @@
 services:
   db:
     image: postgres:16.6-alpine
+    # The database is ~16 GB but the stock image keeps only 128 MB of it in memory, so every
+    # page that touches a different contract re-reads from disk. These settings size the cache
+    # for the Docker Desktop VM (4 GB by default; raise it in Docker Desktop for more headroom).
+    # pg_stat_statements records query timings so slow queries can be found with SQL, not guesses.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - effective_io_concurrency=200
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
