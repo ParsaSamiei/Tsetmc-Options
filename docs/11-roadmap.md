@@ -45,6 +45,21 @@ Two changes the human asked for once the app was running on their own machine:
   `cookbook.test.ts` and `docsLibrary.test.ts` fail if a route handler, a parameter or a document
   loses its page, so the cookbook cannot drift away from the API it describes.
 
+## Follow-ups after Step 10 (26 Nov 2026)
+
+- **Full-dataset quality, 1403 onward.** The crawl database now holds 254k quality rows, 81.7M
+  ticks and 246k raw files. `npm run crawler -- quality --from 2024-03-20` re-wrote
+  `data/exports/quality-summary.md` and `quality-gaps.csv` for 1403–1405 only: 99.86% day coverage,
+  99.79% match ratio, 468 flagged contract-days. 1402 and earlier are excluded from that report by
+  an explicit date scope carried through every aggregate and the cache key. Migration `0005` adds
+  `QualityReport(date)` so the scoped queries do not scan the whole table.
+- **Bulk loader and indexes.** The `COPY ... FROM STDIN` path in `crawler/src/copy.ts` is what loaded
+  the 81.7M ticks; the live database has `Tick_pkey`, `Tick_ts_idx` (migration `0002`) and the new
+  `QualityReport_date_idx`. Monthly partitioning remains deliberately optional (`04`).
+- **REST API v1 + OpenAPI.** All 18 endpoints are served under `/api/v1/*` via rewrites over the
+  existing handlers; `/openapi.json` (alias `/api/v1/openapi.json`) returns a generated OpenAPI 3.1
+  document from the cookbook catalogue, with drift tests in `openapi.test.ts`.
+
 ## Step 0 — Scaffold (1 day)
 
 - Repo, README skeleton (with AI usage disclosure), `.env.example`, `.nvmrc`, ESLint/Prettier/Husky.

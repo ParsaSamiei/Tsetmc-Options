@@ -178,6 +178,8 @@ npm run typecheck && npm run lint && npx prettier --check src && npm run test &&
 
 - Docs: `docs/` (start with `docs/00-ai-instructions.md`; roadmap in `docs/11-roadmap.md`; measurements in `docs/measurements.md`; demo script and report outline in `docs/13-demo-and-report.md`), and the same files inside the app at `/docs`
 - API cookbook: `/cookbook` in the running app — every endpoint, its parameters, its response shape and a try-it panel (`src/lib/cookbook.ts` is the catalogue it is generated from)
+- Versioned API: all endpoints are reachable under `/api/v1/*`; the OpenAPI 3.1 document is at `/openapi.json` (also `/api/v1/openapi.json`), generated from the same catalogue
+- Quality exports: `data/exports/quality-summary.md` and `quality-gaps.csv` currently cover **1403 onward** (`npm run crawler -- quality --from 2024-03-20`); 1402 and earlier are deliberately excluded from these files
 - Code map: `graphify-out/` (committed knowledge graph — `graphify query "<question>"` to explore, `graphify update .` after code changes)
 - GitHub: _add the repository URL_
 - Trello: _add the board URL_
