@@ -81,7 +81,8 @@ const HELP = `tsetmc-options crawler
   npm run crawler -- work --autostart
   npm run crawler -- clean --limit 50
   npm run crawler -- ingest --reset             rebuild the whole DB from raw files, offline
-  npm run crawler -- quality
+  npm run crawler -- quality                       all history
+  npm run crawler -- quality --from 2024-03-20     from the start of 1403 (1402 and earlier excluded)
   npm run crawler -- candles --tf M5
   npm run crawler -- status
 
@@ -920,11 +921,30 @@ async function cmdIngest(): Promise<void> {
   }
 }
 
+/** CLI dates are Gregorian `YYYY-MM-DD`; a typo must fail before a 254k-row query runs. */
+function qualityDate(
+  value: string | undefined,
+  label: string,
+): string | undefined {
+  if (!value) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
+    throw new Error(`${label}: expected a Gregorian YYYY-MM-DD date`);
+  }
+  return value;
+}
+
 async function cmdQuality(): Promise<void> {
   const flags = parseFlags(process.argv.slice(2));
   const config = env();
+  const from = qualityDate(flags.from, "--from");
+  const to = qualityDate(flags.to, "--to");
+  if (from && to && from > to) {
+    throw new Error("--from must not be after --to");
+  }
   const metrics = await collectQuality(prisma, {
     gapLimit: flags.limit ?? 2000,
+    from,
+    to,
   });
   mkdirSync(config.EXPORT_DIR, { recursive: true });
   const files = {
@@ -937,6 +957,7 @@ async function cmdQuality(): Promise<void> {
   process.stdout.write(markdown);
   printJson({
     command: "quality",
+    scope: metrics.scope,
     statusDays: metrics.statusDays,
     checks: metrics.checks,
     exports: files,

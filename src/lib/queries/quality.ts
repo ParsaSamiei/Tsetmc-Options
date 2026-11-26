@@ -1,7 +1,30 @@
-import type { PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { jalaliYearOf, jalaliYmdToIso } from "@/lib/jalali";
 import { decodeQualityNotes, sumRejected } from "@/lib/qualityNotes";
 import { type RejectReason } from "@/lib/clean";
+
+/** Gregorian `YYYY-MM-DD` trading-date bounds, inclusive from and exclusive to. */
+export type QualityScope = { from?: string; to?: string };
+
+/**
+ * One SQL fragment for every table the quality run reads. `alias` is a literal chosen here, never
+ * user input; the dates are bound parameters. A scope of `{}` is `TRUE`, so the default run stays
+ * exactly the all-history answer the web page has always shown.
+ */
+function scopeFilter(alias: string, scope: QualityScope): Prisma.Sql {
+  const conditions: Prisma.Sql[] = [];
+  if (scope.from)
+    conditions.push(
+      Prisma.sql`${Prisma.raw(alias)}."date" >= ${scope.from}::date`,
+    );
+  if (scope.to)
+    conditions.push(
+      Prisma.sql`${Prisma.raw(alias)}."date" < ${scope.to}::date`,
+    );
+  return conditions.length > 0
+    ? Prisma.join(conditions, " AND ")
+    : Prisma.sql`TRUE`;
+}
 
 export type GapRow = {
   symbol: string;
@@ -26,6 +49,8 @@ export type YearCoverage = {
 
 export type QualityMetrics = {
   generatedAt: string;
+  /** the trading-date window this answer covers; empty means all history */
+  scope: QualityScope;
   statusDays: Record<string, number>;
   reportRows: number;
   tradingDays: number;
@@ -57,6 +82,7 @@ export type QualityMetrics = {
  * the same rule the cleaner's MISSING_RAW report uses. */
 async function dayCoverage(
   prisma: PrismaClient,
+  scope: QualityScope,
 ): Promise<{ tradingDays: number; tradingDaysWithRaw: number }> {
   const rows = await prisma.$queryRaw<
     { trading_days: bigint; with_raw: bigint }[]
@@ -69,7 +95,7 @@ async function dayCoverage(
            ))::bigint AS with_raw
     FROM "DailyBar" d
     JOIN "Instrument" i ON i."id" = d."instrumentId"
-    WHERE d."tradeCount" > 0
+    WHERE d."tradeCount" > 0 AND ${scopeFilter("d", scope)}
   `;
   return {
     tradingDays: Number(rows[0]?.trading_days ?? 0),
@@ -85,11 +111,13 @@ async function dayCoverage(
  */
 async function tickTotals(
   prisma: PrismaClient,
+  scope: QualityScope,
 ): Promise<{ total: number; instruments: number }> {
   const rows = await prisma.$queryRaw<{ total: bigint; instruments: bigint }[]>`
-    SELECT coalesce(sum("ticksParsed"), 0)::bigint AS total,
-           count(DISTINCT "instrumentId") FILTER (WHERE "ticksParsed" > 0)::bigint AS instruments
-    FROM "QualityReport"
+    SELECT coalesce(sum(q."ticksParsed"), 0)::bigint AS total,
+           count(DISTINCT q."instrumentId") FILTER (WHERE q."ticksParsed" > 0)::bigint AS instruments
+    FROM "QualityReport" q
+    WHERE ${scopeFilter("q", scope)}
   `;
   return {
     total: Number(rows[0]?.total ?? 0),
@@ -99,9 +127,11 @@ async function tickTotals(
 
 async function rejectedByReason(
   prisma: PrismaClient,
+  scope: QualityScope,
 ): Promise<Record<RejectReason, number>> {
   const rows = await prisma.$queryRaw<{ notes: string | null }[]>`
-    SELECT notes FROM "QualityReport" WHERE "ticksRejected" > 0
+    SELECT q.notes FROM "QualityReport" q
+    WHERE q."ticksRejected" > 0 AND ${scopeFilter("q", scope)}
   `;
   return sumRejected(rows.map((row) => decodeQualityNotes(row.notes)));
 }
@@ -115,7 +145,10 @@ async function rejectedByReason(
  * 10-day window touched every contract. Jalali grouping happens here because Postgres has no
  * Persian calendar; the query returns one row per trading day.
  */
-async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
+async function jalaliCoverage(
+  prisma: PrismaClient,
+  scope: QualityScope,
+): Promise<YearCoverage[]> {
   const rows = await prisma.$queryRaw<
     { date: Date; traded: number; crawled: number }[]
   >`
@@ -128,7 +161,7 @@ async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
                AND i."id" = d."instrumentId" AND r."httpStatus" = 200
            ))::int AS crawled
     FROM "DailyBar" d
-    WHERE d."tradeCount" > 0
+    WHERE d."tradeCount" > 0 AND ${scopeFilter("d", scope)}
     GROUP BY d."date"
     ORDER BY d."date"
   `;
@@ -147,8 +180,15 @@ async function jalaliCoverage(prisma: PrismaClient): Promise<YearCoverage[]> {
   return [...byYear.values()].sort((a, b) => b.jalaliYear - a.jalaliYear);
 }
 
-/** The course target: every contract expiring in 1403 or earlier has at least one tick. */
-async function expiredContractsCovered(prisma: PrismaClient): Promise<boolean> {
+/**
+ * The course target: every contract expiring in 1403 or earlier has at least one tick.
+ * The expiry cut-off stays fixed; the *evidence* is read in the run's date scope, so a 1403+ run
+ * cannot quietly borrow a 1402 tick to call a 1402-expiry contract covered.
+ */
+async function expiredContractsCovered(
+  prisma: PrismaClient,
+  scope: QualityScope,
+): Promise<boolean> {
   const first1404 = jalaliYmdToIso(1404, 1, 1);
   // "Has a tick" reads the quality report for the same reason as `tickTotals`: one indexed
   // probe per contract into a 246k-row table instead of into 80M+ tick rows.
@@ -157,6 +197,7 @@ async function expiredContractsCovered(prisma: PrismaClient): Promise<boolean> {
            count(*) FILTER (WHERE EXISTS (
              SELECT 1 FROM "QualityReport" q
              WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0
+               AND ${scopeFilter("q", scope)}
            ))::bigint AS covered
     FROM "Instrument" i
     WHERE i."expiry" IS NOT NULL AND i."expiry" < ${first1404}::date
@@ -165,7 +206,11 @@ async function expiredContractsCovered(prisma: PrismaClient): Promise<boolean> {
   return total > 0 && Number(rows[0]?.covered ?? 0) === total;
 }
 
-async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
+async function gapRows(
+  prisma: PrismaClient,
+  limit: number,
+  scope: QualityScope,
+): Promise<GapRow[]> {
   const rows = await prisma.$queryRaw<
     {
       symbol: string;
@@ -185,7 +230,7 @@ async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
            q."notes"
     FROM "QualityReport" q
     JOIN "Instrument" i ON i."id" = q."instrumentId"
-    WHERE q.status <> 'OK'
+    WHERE q.status <> 'OK' AND ${scopeFilter("q", scope)}
     ORDER BY q."date" DESC, q."dailyTradeCount" DESC NULLS LAST, q."instrumentId"
     LIMIT ${limit}
   `;
@@ -212,32 +257,38 @@ async function gapRows(prisma: PrismaClient, limit: number): Promise<GapRow[]> {
  */
 const QUALITY_CACHE_TTL_MS = 60_000;
 const qualityCache = new Map<
-  number,
+  string,
   { computedAt: number; metrics: QualityMetrics }
 >();
 
 export async function collectQuality(
   prisma: PrismaClient,
-  opts: { gapLimit?: number } = {},
+  opts: { gapLimit?: number } & QualityScope = {},
 ): Promise<QualityMetrics> {
   const gapLimit = opts.gapLimit ?? 2000;
-  const cached = qualityCache.get(gapLimit);
+  const scope: QualityScope = { from: opts.from, to: opts.to };
+  // The cache key carries the scope: an all-history page request must never hand a date-scoped
+  // CLI export its answer (or the other way round).
+  const key = `${gapLimit}|${scope.from ?? ""}|${scope.to ?? ""}`;
+  const cached = qualityCache.get(key);
   if (cached && Date.now() - cached.computedAt < QUALITY_CACHE_TTL_MS) {
     return cached.metrics;
   }
-  const metrics = await computeQuality(prisma, gapLimit);
-  qualityCache.set(gapLimit, { computedAt: Date.now(), metrics });
+  const metrics = await computeQuality(prisma, gapLimit, scope);
+  qualityCache.set(key, { computedAt: Date.now(), metrics });
   return metrics;
 }
 
 async function computeQuality(
   prisma: PrismaClient,
   gapLimit: number,
+  scope: QualityScope,
 ): Promise<QualityMetrics> {
   const statusRows = await prisma.$queryRaw<{ status: string; days: bigint }[]>`
-    SELECT status::text AS status, count(*)::bigint AS days
-    FROM "QualityReport"
-    GROUP BY status
+    SELECT q.status::text AS status, count(*)::bigint AS days
+    FROM "QualityReport" q
+    WHERE ${scopeFilter("q", scope)}
+    GROUP BY q.status
   `;
   const statusDays: Record<string, number> = {};
   let reportRows = 0;
@@ -255,12 +306,13 @@ async function computeQuality(
       days_with_ticks: bigint;
     }[]
   >`
-    SELECT coalesce(sum("ticksParsed"), 0)::bigint AS parsed,
-           coalesce(sum("ticksRejected"), 0)::bigint AS rejected,
-           count(*) FILTER (WHERE "matchRatio" IS NOT NULL)::bigint AS compared,
-           count(*) FILTER (WHERE "matchRatio" >= 0.98)::bigint AS passed,
-           count(*) FILTER (WHERE "ticksParsed" > 0)::bigint AS days_with_ticks
-    FROM "QualityReport"
+    SELECT coalesce(sum(q."ticksParsed"), 0)::bigint AS parsed,
+           coalesce(sum(q."ticksRejected"), 0)::bigint AS rejected,
+           count(*) FILTER (WHERE q."matchRatio" IS NOT NULL)::bigint AS compared,
+           count(*) FILTER (WHERE q."matchRatio" >= 0.98)::bigint AS passed,
+           count(*) FILTER (WHERE q."ticksParsed" > 0)::bigint AS days_with_ticks
+    FROM "QualityReport" q
+    WHERE ${scopeFilter("q", scope)}
   `;
   const totals = aggregate[0] ?? {
     parsed: 0n,
@@ -274,8 +326,8 @@ async function computeQuality(
   const compared = Number(totals.compared);
   const passed = Number(totals.passed);
 
-  const days = await dayCoverage(prisma);
-  const ticks = await tickTotals(prisma);
+  const days = await dayCoverage(prisma, scope);
+  const ticks = await tickTotals(prisma, scope);
   const underlyings = await prisma.$queryRaw<
     { total: bigint; represented: bigint }[]
   >`
@@ -283,14 +335,16 @@ async function computeQuality(
            (SELECT count(DISTINCT i."underlyingId")
               FROM "QualityReport" q
               JOIN "Instrument" i ON i."id" = q."instrumentId"
-             WHERE q.status = 'OK' AND i."underlyingId" IS NOT NULL)::bigint AS represented
+             WHERE q.status = 'OK' AND i."underlyingId" IS NOT NULL
+                AND ${scopeFilter("q", scope)})::bigint AS represented
   `;
-  const byReason = await rejectedByReason(prisma);
-  const coverageByJalaliYear = await jalaliCoverage(prisma);
-  const expiredCovered = await expiredContractsCovered(prisma);
-  const gaps = await gapRows(prisma, gapLimit);
+  const byReason = await rejectedByReason(prisma, scope);
+  const coverageByJalaliYear = await jalaliCoverage(prisma, scope);
+  const expiredCovered = await expiredContractsCovered(prisma, scope);
+  const gaps = await gapRows(prisma, gapLimit, scope);
   const gapTotalRows = await prisma.$queryRaw<{ count: bigint }[]>`
-    SELECT count(*)::bigint AS count FROM "QualityReport" WHERE status <> 'OK'
+    SELECT count(*)::bigint AS count FROM "QualityReport" q
+    WHERE q.status <> 'OK' AND ${scopeFilter("q", scope)}
   `;
 
   const underlyingTotal = Number(underlyings[0]?.total ?? 0);
@@ -301,6 +355,7 @@ async function computeQuality(
 
   return {
     generatedAt: new Date().toISOString(),
+    scope,
     statusDays,
     reportRows,
     tradingDays: days.tradingDays,
@@ -348,6 +403,9 @@ export function qualityMarkdown(metrics: QualityMetrics): string {
   lines.push("# Data quality summary");
   lines.push("");
   lines.push(`Generated ${metrics.generatedAt} from the crawl database.`);
+  lines.push(
+    `Date scope: ${metrics.scope.from ?? "earliest"} (inclusive) → ${metrics.scope.to ?? "latest"} (exclusive), Gregorian trading dates.`,
+  );
   lines.push("");
   lines.push("## Headline metrics");
   lines.push("");
@@ -416,7 +474,7 @@ export function qualityMarkdown(metrics: QualityMetrics): string {
     `- Excellent (>=98% of compared days match): ${metrics.checks.excellentAtLeast98 ? "met" : "not met"}`,
   );
   lines.push(
-    `- Expired 1402-1403 contracts covered: ${metrics.checks.expiredContractsCovered ? "met" : "not met"}`,
+    `- Expired 1402-1403 contracts covered (tick evidence within the date scope): ${metrics.checks.expiredContractsCovered ? "met" : "not met"}`,
   );
   lines.push("");
   lines.push("## Known gaps");

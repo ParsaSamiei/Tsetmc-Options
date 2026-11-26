@@ -444,6 +444,7 @@ export const ENDPOINTS: EndpointSpec[] = [
     params: [],
     shape: `{
   "generatedAt": "2025-06-21T04:00:00.000Z",
+  "scope": { "from": "2024-03-20" },
   "statusDays": { "OK": 900, "MISMATCH": 12 },
   "reportRows": 100000,
   "tradingDays": 620,
@@ -454,7 +455,7 @@ export const ENDPOINTS: EndpointSpec[] = [
   "daysAtOrAbove98": 560,
   "excellentRatio": 0.949,
   "rejectedRate": 0.011,
-  "rejectedByReason": { "PRICE_OUT_OF_RANGE": 12, … },
+  "rejectedByReason": { "PRICE_OUT_OF_RANGE": 12 },
   "coverageByJalaliYear": [
     { "jalaliYear": 1403, "tradedContractDays": 90000, "crawledContractDays": 88000 }
   ],

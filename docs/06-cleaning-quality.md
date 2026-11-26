@@ -107,6 +107,12 @@ the cleaner is the normal way to change a validation rule; `--dry-run` reports w
   still the manual path.
 - `npm run crawler -- quality` prints the aggregate that the `/quality` page shows and writes
   `quality-summary.md` + `quality-gaps.csv` into `EXPORT_DIR` (`data/exports/`, gitignored).
+  `--from` / `--to` (Gregorian `YYYY-MM-DD`, from inclusive and to exclusive) scope **every**
+  number in the run — tick totals, status counts, day/year coverage, underlyings, the expired
+  contract check and the gap list. The web page keeps asking for all history by default, so a
+  date-scoped CLI export never changes what `/quality` shows. The cache key includes the scope.
+  The full-dataset run for 1403 onward is `--from 2024-03-20` (1403-01-01); its 1402-and-earlier
+  trades are deliberately outside that report.
 
 ## Unified sequence (Excellent level)
 

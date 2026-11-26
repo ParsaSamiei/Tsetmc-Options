@@ -1,0 +1,92 @@
+
+> tsetmc-options@0.1.0 crawler
+> tsx crawler/src/cli.ts quality --from 2024-03-20
+
+# Data quality summary
+
+Generated 2026-11-26T12:08:27.976Z from the crawl database.
+Date scope: 2024-03-20 (inclusive) → latest (exclusive), Gregorian trading dates.
+
+## Headline metrics
+
+| Metric | Value |
+| ------ | ----- |
+| Ticks stored | 81680603 across 10177 contracts |
+| Trading days with a raw tick file | 225167 / 225488 (99.86%) |
+| Days at or above 0.98 match ratio | 224708 / 225174 (99.79%) |
+| Days with at least one tick | 224762 |
+| Rejected tick rate | 0.65% (duplicate=506701, canceled=30774) |
+| Underlyings with OK days | 76 / 86 |
+
+## Status breakdown
+
+| Status | Contract-days |
+| ------ | ------------- |
+| OK | 224708 |
+| MISMATCH | 466 |
+| MISSING_RAW | 2 |
+| (no report row) | 312 |
+
+## Crawl coverage by year (trade year)
+
+| Year | Traded contract-days | With a usable tick file | Coverage |
+| ---- | -------------------- | ----------------------- | -------- |
+| 1405 | 63185 | 62863 | 99.49% |
+| 1404 | 94260 | 94260 | 100.00% |
+| 1403 | 68048 | 68044 | 99.99% |
+
+## Course-level checks
+
+- Pass (every underlying represented): not met
+- Target (>=98% of trading days have raw ticks): met
+- Excellent (>=98% of compared days match): met
+- Expired 1402-1403 contracts covered (tick evidence within the date scope): not met
+
+## Known gaps
+
+468 contract-days are flagged non-OK. The 20 largest by daily trade count:
+
+| Contract | Date | Status | Ticks | Daily count | Ratio | Note |
+| -------- | ---- | ------ | ----- | ----------- | ----- | ---- |
+| طهرم8028 | 2026-11-08 | MISMATCH | 40 | 39 | 0.9750 | - |
+| ضمخا9021 | 2026-10-11 | MISMATCH | 15 | 14 | 0.9333 | - |
+| ضدرو9002 | 2026-09-27 | MISMATCH | 22 | 21 | 0.9545 | - |
+| ضتوان627 | 2026-09-20 | MISMATCH | 19 | 18 | 0.9474 | - |
+| طهرم7063 | 2026-09-06 | MISMATCH | 9 | 8 | 0.8889 | - |
+| ضفزر628 | 2026-09-02 | MISMATCH | 20 | 18 | 0.9000 | - |
+| ضملت8074 | 2026-08-29 | MISMATCH | 0 | 21 | 0.0000 | - |
+| ضملت7038 | 2026-08-25 | MISMATCH | 25 | 24 | 0.9600 | - |
+| ضتوان331 | 2026-06-15 | MISMATCH | 6 | 5 | 0.8333 | - |
+| ضصاد5025 | 2026-06-02 | MISMATCH | 0 | 3 | 0.0000 | - |
+| ضملي0125 | 2026-05-20 | MISMATCH | 5 | 3 | 0.6000 | 2 tick(s) outside 09:00-12:30 (session bounds unverified) |
+| ضملت2043 | 2026-05-19 | MISMATCH | 30 | 28 | 0.9333 | 4 tick(s) outside 09:00-12:30 (session bounds unverified) |
+| ضتوان1229 | 2026-02-18 | MISMATCH | 4 | 3 | 0.7500 | - |
+| ضملت1012 | 2025-12-29 | MISMATCH | 0 | 8588 | 0.0000 | - |
+| ضستا1054 | 2025-12-29 | MISMATCH | 0 | 3508 | 0.0000 | - |
+| طملت1012 | 2025-12-29 | MISMATCH | 0 | 3353 | 0.0000 | - |
+| ضملت1011 | 2025-12-29 | MISMATCH | 0 | 3112 | 0.0000 | - |
+| ضذوب1019 | 2025-12-29 | MISMATCH | 0 | 2958 | 0.0000 | - |
+| طملت1011 | 2025-12-29 | MISMATCH | 0 | 2655 | 0.0000 | - |
+| ضسپا1042 | 2025-12-29 | MISMATCH | 0 | 1899 | 0.0000 | - |
+
+{
+  "command": "quality",
+  "scope": {
+    "from": "2024-03-20"
+  },
+  "statusDays": {
+    "OK": 224708,
+    "MISMATCH": 466,
+    "MISSING_RAW": 2
+  },
+  "checks": {
+    "allUnderlyingsRepresented": false,
+    "dayCoverageAtLeast98": true,
+    "excellentAtLeast98": true,
+    "expiredContractsCovered": false
+  },
+  "exports": {
+    "markdown": "data/exports/quality-summary.md",
+    "gapsCsv": "data/exports/quality-gaps.csv"
+  }
+}
