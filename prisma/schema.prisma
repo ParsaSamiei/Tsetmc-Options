@@ -166,6 +166,7 @@ model QualityReport {
 
   @@id([instrumentId, date])
   @@index([status])
+  @@index([date])
 }
 
 model Candle {

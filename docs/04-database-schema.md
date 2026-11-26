@@ -6,7 +6,8 @@
 - The schema below is a **draft**. Fields marked `(verify)` depend on what Step 1 finds in the real
   API (see `02-tsetmc-api.md`). Update this doc whenever `schema.prisma` changes.
 - Design rules:
-  1. `Tick` is the huge table: narrow columns, **primary key is the only index**, no JSON.
+  1. `Tick` is the huge table: narrow columns, a composite primary key plus one explicit
+     `Tick(ts)` index (migration `0002`) for time-range scans, no JSON.
   2. Everything except the registry/job queue is **rebuildable from raw files**.
   3. Store times as UTC `timestamptz`; trading **dates** as Postgres `date` (Tehran calendar day).
   4. Keep raw provenance: every `RawFile` row records path, size, hash and HTTP status.
@@ -191,6 +192,7 @@ model QualityReport {
 
   @@id([instrumentId, date])
   @@index([status])
+  @@index([date])                          // date-scoped quality runs
 }
 
 // Precomputed candles (Excellent level).
