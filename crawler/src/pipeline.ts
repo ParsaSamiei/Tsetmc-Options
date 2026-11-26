@@ -7,8 +7,9 @@ import {
   yyyymmddToIso,
   yyyymmddToUtcDate,
 } from "@/lib/dates";
-import { cleanTicks, type CleanSummary } from "./clean";
+import { cleanTicks, countTickFiles, type CleanSummary } from "./clean";
 import { buildCandles, dayBounds, type CandleSummary } from "./candles";
+import type { PipelineReport } from "./progress";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -30,7 +31,10 @@ export async function postProcessRange(opts: {
   rawRoot: string;
   from: string;
   to: string;
+  report?: PipelineReport;
 }): Promise<PostProcessResult> {
+  const report = opts.report;
+  report?.stage("clean");
   const clean = await cleanTicks({
     prisma: opts.prisma,
     pool: opts.pool,
@@ -38,13 +42,16 @@ export async function postProcessRange(opts: {
     from: opts.from,
     to: opts.to,
     dryRun: false,
+    onFile: report ? () => report.cleanFile() : undefined,
   });
   const bounds = dayBounds(isoDay(opts.from), isoDay(opts.to));
+  report?.stage("candles");
   const candles = [];
   for (const timeframe of TIMEFRAMES) {
     candles.push(
       await buildCandles(opts.prisma, { timeframe, dryRun: false, ...bounds }),
     );
+    report?.candleStep();
   }
   return { from: opts.from, to: opts.to, clean, candles };
 }
@@ -87,11 +94,22 @@ export async function findUncleanedTickDays(
 export async function postProcessDays(
   opts: { prisma: PrismaClient; pool: Pool; rawRoot: string },
   days: string[],
+  report?: PipelineReport,
 ): Promise<PostProcessResult[]> {
+  const runs = contiguousRuns(days);
+  if (report) {
+    // Name the whole pass up front so the ETA has a real denominator from the first flush: every
+    // clean file across the runs, and one candle step per timeframe per run.
+    const perRun = await Promise.all(
+      runs.map((run) => countTickFiles(opts.prisma, run)),
+    );
+    const cleanFiles = perRun.reduce((sum, n) => sum + n, 0);
+    report.setTotals(cleanFiles, runs.length * TIMEFRAMES.length);
+  }
   const results: PostProcessResult[] = [];
-  for (const run of contiguousRuns(days)) {
+  for (const run of runs) {
     results.push(
-      await postProcessRange({ ...opts, from: run.from, to: run.to }),
+      await postProcessRange({ ...opts, from: run.from, to: run.to, report }),
     );
   }
   return results;

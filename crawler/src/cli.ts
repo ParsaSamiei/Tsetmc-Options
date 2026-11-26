@@ -40,12 +40,14 @@ import {
   postProcessDays,
   type PostProcessResult,
 } from "./pipeline";
+import { PostProgressTracker, type PipelineReport } from "./progress";
 import {
   ALL_JOB_KINDS,
   clearBlocked,
   ensureControl,
   isWorkerAlive,
   readControl,
+  writePostProgress,
 } from "@/lib/control";
 import { buildJobRunner, type ClaimedJob } from "./runJob";
 import {
@@ -590,16 +592,34 @@ async function finishFetchedDays(
   // concurrently re-queued contract-days the clean in the same pass had just fixed. A failed
   // clean/candle rebuild must still leave the re-plan below running, or the histories this pass
   // fetched never become tick jobs and coverage stalls "partial" (docs/06).
-  const { postProcess, maintenance } = await runDrainFinish(
-    () => postProcessFetchedTicks(since),
-    () =>
-      Promise.all([
-        replanTicks(since, previous),
-        enqueueUnfetchedHistories(),
-        linkInstruments(prisma, [], { onlyUnlinked: true }),
-        requeueEmptyTickJobs(prisma),
-      ]),
+  //
+  // The tracker publishes the pace of the clean and candle stages so the UI can estimate when the
+  // pass finishes. It is lazy (nothing is written until real work is named), and it is always
+  // cleared in the finally — even when a stage throws — so the panel never shows a stale ETA.
+  const runMaintenance = () =>
+    Promise.all([
+      replanTicks(since, previous),
+      enqueueUnfetchedHistories(),
+      linkInstruments(prisma, [], { onlyUnlinked: true }),
+      requeueEmptyTickJobs(prisma),
+    ]);
+  const tracker = new PostProgressTracker((progress) =>
+    writePostProgress(prisma, progress),
   );
+  let postProcess: PostProcessResult[] | null;
+  let maintenance: Awaited<ReturnType<typeof runMaintenance>>;
+  try {
+    ({ postProcess, maintenance } = await runDrainFinish(
+      () => postProcessFetchedTicks(since, tracker),
+      async () => {
+        tracker.stage("maintenance");
+        return runMaintenance();
+      },
+    ));
+  } finally {
+    await tracker.finish();
+    await writePostProgress(prisma, null);
+  }
   const [replan, history, link, retry] = maintenance;
   if (
     !postProcess &&
@@ -631,6 +651,7 @@ async function enqueueUnfetchedHistories(): Promise<{ enqueued: number }> {
 
 async function postProcessFetchedTicks(
   since: Date,
+  report?: PipelineReport,
 ): Promise<PostProcessResult[] | null> {
   const [dates, uncleaned] = await Promise.all([
     prisma.rawFile.aggregate({
@@ -658,6 +679,7 @@ async function postProcessFetchedTicks(
     return await postProcessDays(
       { prisma, pool, rawRoot: config.RAW_DATA_DIR },
       [...days, ...uncleaned],
+      report,
     );
   } finally {
     await pool.end();
@@ -670,7 +692,9 @@ async function postProcessFetchedTicks(
  * no obstacle, and it is offline: no request leaves the machine, so the market-hours and schedule
  * guards do not apply.
  */
-async function postProcessUncleaned(): Promise<PostProcessResult[] | null> {
+async function postProcessUncleaned(
+  report?: PipelineReport,
+): Promise<PostProcessResult[] | null> {
   const days = await findUncleanedTickDays(prisma);
   if (days.length === 0) return null;
   const config = env();
@@ -679,6 +703,7 @@ async function postProcessUncleaned(): Promise<PostProcessResult[] | null> {
     return await postProcessDays(
       { prisma, pool, rawRoot: config.RAW_DATA_DIR },
       days,
+      report,
     );
   } finally {
     await pool.end();
@@ -781,10 +806,19 @@ async function cmdWork(): Promise<void> {
       : async () => {
           // A worker stopped mid-crawl leaves the days it had fetched uncleaned: the drain pass is
           // scoped to what it fetched itself. Repair them before the first claim, so a restart
-          // finishes the day even when the queue is already empty.
-          const cleaned = await postProcessUncleaned();
-          if (cleaned)
-            printJson({ command: "work", postProcessOnStart: cleaned });
+          // finishes the day even when the queue is already empty. The tracker reports the pace of
+          // this repair too, and is cleared in the finally so no stale ETA lingers after startup.
+          const tracker = new PostProgressTracker((progress) =>
+            writePostProgress(prisma, progress),
+          );
+          try {
+            const cleaned = await postProcessUncleaned(tracker);
+            if (cleaned)
+              printJson({ command: "work", postProcessOnStart: cleaned });
+          } finally {
+            await tracker.finish();
+            await writePostProgress(prisma, null);
+          }
         },
     onQueueDrained: flags.noPost
       ? undefined

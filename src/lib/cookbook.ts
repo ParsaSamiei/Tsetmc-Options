@@ -126,6 +126,18 @@ export const ENDPOINTS: EndpointSpec[] = [
       },
       { name: "q", kind: "text", where: "query" },
       { name: "hasTicks", kind: "boolean", where: "query" },
+      {
+        name: "expiryState",
+        kind: "enum",
+        where: "query",
+        options: ["active", "expired"],
+      },
+      {
+        name: "sort",
+        kind: "enum",
+        where: "query",
+        options: ["symbol", "expiryAsc", "expiryDesc"],
+      },
       { name: "expiryFrom", kind: "date", where: "query" },
       { name: "expiryTo", kind: "date", where: "query" },
       { name: "strikeMin", kind: "number", where: "query" },

@@ -13,7 +13,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { tehranLocalToUtc } from "@/lib/time";
 import { emptyRejections } from "@/lib/clean";
-import { ALL_JOB_KINDS, ensureControl, setBlocked } from "@/lib/control";
+import {
+  ALL_JOB_KINDS,
+  ensureControl,
+  setBlocked,
+  writePostProgress,
+} from "@/lib/control";
 import { encodeQualityNotes } from "@/lib/qualityNotes";
 import { appendCrawlLog } from "@/lib/crawlLog";
 import {
@@ -302,6 +307,96 @@ describe("catalog endpoints", () => {
     expect(search.total).toBe(1);
   });
 
+  it("sorts by expiry both ways (unknown last) and filters expired vs active", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const p = prisma;
+    // Baseline symbol order of the three seeded contracts, before the temporary ones exist.
+    const base = await (
+      await getInstruments(p, request("/instruments?pageSize=10"))
+    ).json();
+    const baseIds = base.rows.map((row: { insCode: string }) => row.insCode);
+    expect(baseIds).toHaveLength(3);
+    const underlying = await p.underlying.findFirstOrThrow({
+      where: { symbol: "اهروم" },
+      select: { id: true },
+    });
+    // Temporary contracts with expiries far in the past/future so the assertions do not depend
+    // on the day the suite runs; one has no expiry at all.
+    const made = await Promise.all(
+      [
+        { insCode: "901", expiry: new Date("2020-01-01T00:00:00.000Z") },
+        { insCode: "902", expiry: new Date("2099-01-01T00:00:00.000Z") },
+        { insCode: "903", expiry: null },
+      ].map((row) =>
+        p.instrument.create({
+          data: {
+            insCode: row.insCode,
+            symbol: `ضهرم${row.insCode}`,
+            optionType: "CALL",
+            strike: 1000,
+            underlyingId: underlying.id,
+            expiry: row.expiry,
+          },
+          select: { id: true },
+        }),
+      ),
+    );
+    try {
+      const asc = await (
+        await getInstruments(
+          p,
+          request("/instruments?sort=expiryAsc&pageSize=10"),
+        )
+      ).json();
+      // oldest expiry first, the shared-expiry trio keeps symbol order, unknown expiry last
+      expect(asc.rows.map((row: { insCode: string }) => row.insCode)).toEqual([
+        "901",
+        ...baseIds,
+        "902",
+        "903",
+      ]);
+
+      const desc = await (
+        await getInstruments(
+          p,
+          request("/instruments?sort=expiryDesc&pageSize=10"),
+        )
+      ).json();
+      expect(desc.rows.map((row: { insCode: string }) => row.insCode)).toEqual([
+        "902",
+        ...baseIds,
+        "901",
+        "903",
+      ]);
+
+      const active = await (
+        await getInstruments(
+          p,
+          request("/instruments?expiryState=active&pageSize=10"),
+        )
+      ).json();
+      expect(
+        active.rows.map((row: { insCode: string }) => row.insCode).sort(),
+      ).toEqual([...baseIds, "902"].sort());
+
+      const expired = await (
+        await getInstruments(
+          p,
+          request("/instruments?expiryState=expired&pageSize=10"),
+        )
+      ).json();
+      expect(
+        expired.rows.map((row: { insCode: string }) => row.insCode),
+      ).toEqual(["901"]);
+    } finally {
+      await p.instrument.deleteMany({
+        where: { id: { in: made.map((row) => row.id) } },
+      });
+    }
+  });
+
   it("looks an instrument up by insCode and 404s an unknown one", async ({
     skip,
   }: TestContext) => {
@@ -329,6 +424,8 @@ describe("catalog endpoints", () => {
       "/instruments?type=MIXED",
       "/instruments?expiryFrom=2026-13-99",
       "/instruments?strikeMin=abc",
+      "/instruments?sort=bogus",
+      "/instruments?expiryState=bogus",
     ]) {
       const response = await getInstruments(prisma, request(search));
       expect(response.status, search).toBe(400);
@@ -827,6 +924,78 @@ describe("crawl endpoints", () => {
     expect(body.disk.freeGb).toBeGreaterThan(0);
     expect(body.guard.tehranMarketHours).toBe(false);
     expect(typeof body.guard.tehranNow).toBe("string");
+  });
+
+  it("exposes the worker's post-processing pace and ETA from the control row", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    await writePostProgress(prisma, {
+      startedAt: "2026-10-17T05:00:00.000Z",
+      stage: "candles",
+      clean: { done: 4, total: 4, ms: 8_000 },
+      candles: { done: 2, total: 8, ms: 20_000 },
+      updatedAt: "2026-10-17T05:05:00.000Z",
+    });
+    const status = await crawlStatus(
+      prisma,
+      new Date("2026-10-17T05:05:00.000Z"),
+    );
+    expect(status.control?.postProgress).toMatchObject({
+      stage: "candles",
+      clean: { done: 4, total: 4 },
+      candles: { done: 2, total: 8 },
+    });
+    // clean is complete (0 s); candles has 6 of 8 steps left at 10 s/step → 60 s; total 60 s
+    expect(status.control?.postProgress?.eta).toEqual({
+      clean: 0,
+      candles: 60,
+      total: 60,
+    });
+
+    // a malformed column reads as "no progress", never a crash
+    await prisma.crawlControl.update({
+      where: { id: 1 },
+      data: { postProgress: { nonsense: true } },
+    });
+    expect((await crawlStatus(prisma)).control?.postProgress).toBeNull();
+
+    await writePostProgress(prisma, null);
+    expect((await crawlStatus(prisma)).control?.postProgress).toBeNull();
+  });
+
+  it("reports per-kind fetch progress and an observed-rate ETA from queue + log", async ({
+    skip,
+  }: TestContext) => {
+    if (!prisma) return skip();
+    const status = await crawlStatus(
+      prisma,
+      new Date("2026-10-17T05:10:00.000Z"),
+      { logDir, rawDir: logDir },
+    );
+    const progress = status.crawlProgress;
+    expect(progress).not.toBeNull();
+    // two tick DONEs a minute apart in the fixture log → 2/min; two tick jobs still pending
+    expect(progress!.windowMinutes).toBe(1);
+    const ticks = progress!.kinds.find((row) => row.kind === "TICKS")!;
+    expect(ticks).toMatchObject({
+      done: 0,
+      remaining: 2,
+      total: 2,
+      ratePerMinute: 2,
+      etaSec: 60,
+    });
+    // nothing ever planned for discover: complete, contributes 0
+    const discover = progress!.kinds.find(
+      (row) => row.kind === "DISCOVER_DAY",
+    )!;
+    expect(discover.total).toBe(0);
+    expect(discover.etaSec).toBe(0);
+    // only ticks has work left and it is measured, so overall equals its ETA
+    expect(progress!.etaSec).toBe(60);
+    // every fixture job is for the same day, so the span collapses to that day
+    expect(progress!.dateFrom).toBe(DAY);
+    expect(progress!.dateTo).toBe(DAY);
   });
 
   it("measures request rate and last request from the log tail", async ({

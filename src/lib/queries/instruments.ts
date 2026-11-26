@@ -11,6 +11,9 @@ export type InstrumentFilters = {
   strikeMax?: number;
   q?: string;
   hasTicks?: boolean;
+  /** "active" = expiry today (Tehran) or later; "expired" = before today. Unknown expiry matches neither. */
+  expiryState?: "active" | "expired";
+  sort?: "symbol" | "expiryAsc" | "expiryDesc";
 };
 
 export type InstrumentRow = {
@@ -56,7 +59,18 @@ export async function listInstruments(
     ${opts.q ? Prisma.sql`AND (i."symbol" ILIKE ${"%" + opts.q + "%"} OR i."insCode" ILIKE ${"%" + opts.q + "%"} OR i."name" ILIKE ${"%" + opts.q + "%"})` : Prisma.empty}
     ${opts.hasTicks === true ? Prisma.sql`AND EXISTS (SELECT 1 FROM "QualityReport" q WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0)` : Prisma.empty}
     ${opts.hasTicks === false ? Prisma.sql`AND NOT EXISTS (SELECT 1 FROM "QualityReport" q WHERE q."instrumentId" = i."id" AND q."ticksParsed" > 0)` : Prisma.empty}
+    ${opts.expiryState === "active" ? Prisma.sql`AND i."expiry" >= (now() AT TIME ZONE 'Asia/Tehran')::date` : Prisma.empty}
+    ${opts.expiryState === "expired" ? Prisma.sql`AND i."expiry" < (now() AT TIME ZONE 'Asia/Tehran')::date` : Prisma.empty}
   `;
+
+  // Whitelisted orderings only; expiry sorts keep unknown expiries last in both directions and
+  // fall back to the symbol order inside one expiry so pages stay stable.
+  const orderBy =
+    opts.sort === "expiryAsc"
+      ? Prisma.sql`i."expiry" ASC NULLS LAST, i."symbol", i."strike", i."optionType"`
+      : opts.sort === "expiryDesc"
+        ? Prisma.sql`i."expiry" DESC NULLS LAST, i."symbol", i."strike", i."optionType"`
+        : Prisma.sql`i."symbol", i."strike", i."optionType"`;
 
   const counts = await prisma.$queryRaw<{ total: bigint }[]>`
     SELECT count(*)::bigint AS total
@@ -75,7 +89,7 @@ export async function listInstruments(
       FROM "Instrument" i
       LEFT JOIN "Underlying" u ON u."id" = i."underlyingId"
       WHERE ${where}
-      ORDER BY i."symbol", i."strike", i."optionType"
+      ORDER BY ${orderBy}
       LIMIT ${opts.pageSize} OFFSET ${offset}
     )
     SELECT i."id", i."insCode", i."symbol", i."name", i."optionType"::text AS "optionType",
@@ -92,7 +106,7 @@ export async function listInstruments(
              count(*) FILTER (WHERE "ticksParsed" > 0)::bigint AS days
       FROM "QualityReport" WHERE "instrumentId" = i."id"
     ) td ON true
-    ORDER BY i."symbol", i."strike", i."optionType"
+    ORDER BY ${orderBy}
   `;
 
   return {

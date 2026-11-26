@@ -1,4 +1,5 @@
-import type { JobKind, PrismaClient } from "@prisma/client";
+import { Prisma, type JobKind, type PrismaClient } from "@prisma/client";
+import type { PostProgress } from "@/lib/postProgress";
 
 /** The web UI and the worker share this single row (docs/04). */
 export const CONTROL_ID = 1;
@@ -18,6 +19,8 @@ export type ControlState = {
   currentJobKey: string | null;
   heartbeatAt: Date | null;
   kinds: JobKind[];
+  /** raw JSON from the column; parse with parsePostProgress before trusting it */
+  postProgress: unknown;
 };
 
 export async function ensureControl(
@@ -50,6 +53,26 @@ export async function writeHeartbeat(
   await prisma.crawlControl.update({
     where: { id: CONTROL_ID },
     data: { heartbeatAt: new Date(), ...state },
+  });
+}
+
+/**
+ * Publish (or clear, with `null`) the post-processing progress the status API turns into an ETA.
+ * Writes only the JSON column, so it never fights the heartbeat over workerState. `Prisma.DbNull`
+ * is SQL NULL — the nullable-Json form Prisma requires to actually clear the field.
+ */
+export async function writePostProgress(
+  prisma: PrismaClient,
+  progress: PostProgress | null,
+): Promise<void> {
+  await prisma.crawlControl.update({
+    where: { id: CONTROL_ID },
+    data: {
+      postProgress:
+        progress === null
+          ? Prisma.DbNull
+          : (progress as unknown as Prisma.InputJsonValue),
+    },
   });
 }
 

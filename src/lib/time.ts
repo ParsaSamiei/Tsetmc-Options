@@ -173,3 +173,21 @@ export function formatYear(year: number): string {
 export function formatPrice(rials: number): string {
   return `${formatNumber(rials)} ریال`;
 }
+
+/**
+ * A coarse Persian duration for estimates: hours and minutes once it reaches an hour, minutes and
+ * seconds below that, seconds alone below a minute. Sub-second precision is noise for a pace-based
+ * ETA, and the seconds part is dropped at the hour scale so the line stays short.
+ */
+export function formatDuration(totalSeconds: number): string {
+  const sec = Math.max(0, Math.round(totalSeconds));
+  const hours = Math.floor(sec / 3600);
+  const minutes = Math.floor((sec % 3600) / 60);
+  const seconds = sec % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${formatNumber(hours)} ساعت`);
+  if (minutes > 0) parts.push(`${formatNumber(minutes)} دقیقه`);
+  if (hours === 0 && seconds > 0) parts.push(`${formatNumber(seconds)} ثانیه`);
+  if (parts.length === 0) return `${formatNumber(0)} ثانیه`;
+  return parts.join(" و ");
+}

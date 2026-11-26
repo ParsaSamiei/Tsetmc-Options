@@ -127,3 +127,41 @@ it("runs non-adjacent days separately instead of re-reading the gap", async ({
     ["20261017", "20261017"],
   ]);
 });
+
+it("names the whole pass up front and counts every file and candle step", async ({
+  skip,
+}: TestContext) => {
+  if (!db || !pool) return skip();
+  await db.reset();
+  await seedRawFile(ZHAROM, "20261013");
+  await seedRawFile(AHROM, "20261017");
+
+  const stages: string[] = [];
+  let cleanFiles = 0;
+  let candleSteps = 0;
+  let totals: { clean: number; candles: number } | null = null;
+  const report = {
+    setTotals: (clean: number, candles: number) => {
+      totals = { clean, candles };
+    },
+    stage: (next: string) => stages.push(next),
+    cleanFile: () => {
+      cleanFiles += 1;
+    },
+    candleStep: () => {
+      candleSteps += 1;
+    },
+  };
+
+  await postProcessDays(
+    { prisma: db.prisma, pool, rawRoot },
+    await findUncleanedTickDays(db.prisma),
+    report,
+  );
+
+  // Two non-adjacent days = two runs of one file each; four timeframes per run.
+  expect(totals).toEqual({ clean: 2, candles: 8 });
+  expect(cleanFiles).toBe(2);
+  expect(candleSteps).toBe(8);
+  expect(stages).toEqual(["clean", "candles", "clean", "candles"]);
+});

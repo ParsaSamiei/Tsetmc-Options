@@ -184,6 +184,7 @@ const MODELS: Model[] = [
       { n: "workerState", t: "String", nullable: true },
       { n: "currentJobKey", t: "String", nullable: true },
       { n: "heartbeatAt", t: "DateTime", nullable: true },
+      { n: "postProgress", t: "Json", nullable: true },
       { n: "updatedAt", t: "DateTime" },
     ],
   },

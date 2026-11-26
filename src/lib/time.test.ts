@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatDuration,
   jalaliMonth,
   jalaliToIso,
   parseHEven,
@@ -70,5 +71,28 @@ describe("jalali calendar", () => {
     expect(jalaliToIso(1405, 13, 1)).toBeNull();
     expect(jalaliToIso(1405, 8, 31)).toBeNull();
     expect(jalaliToIso(1405, 8, 0)).toBeNull();
+  });
+});
+
+describe("formatDuration", () => {
+  it("shows seconds alone below a minute", () => {
+    expect(formatDuration(0)).toBe("۰ ثانیه");
+    expect(formatDuration(45)).toBe("۴۵ ثانیه");
+  });
+
+  it("shows minutes and seconds below an hour", () => {
+    expect(formatDuration(125)).toBe("۲ دقیقه و ۵ ثانیه");
+    expect(formatDuration(60)).toBe("۱ دقیقه");
+  });
+
+  it("drops the seconds part once it reaches an hour", () => {
+    expect(formatDuration(3600)).toBe("۱ ساعت");
+    expect(formatDuration(5400)).toBe("۱ ساعت و ۳۰ دقیقه");
+    expect(formatDuration(3605)).toBe("۱ ساعت");
+  });
+
+  it("clamps negatives and rounds fractional seconds", () => {
+    expect(formatDuration(-10)).toBe("۰ ثانیه");
+    expect(formatDuration(45.6)).toBe("۴۶ ثانیه");
   });
 });

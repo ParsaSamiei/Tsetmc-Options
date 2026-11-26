@@ -1,0 +1,45 @@
+(node:43852) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43878) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43879) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43879) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43879) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+TICKS:37546552210616368:20261117 DONE http=200 bytes=9135  pending=3 rate=60/min avg=9135B
+TICKS:64882372946109233:20261117 RETRY http=0 bytes=0  pending=3 rate=18.7/min avg=9135B
+TICKS:57342697611492231:20261117 DONE http=200 bytes=501915  pending=2 rate=27.9/min avg=255525B
+TICKS:63522935272825964:20261117 DONE http=200 bytes=3526  pending=1 rate=31.3/min avg=171525B
+TICKS:64882372946109233:20261117 DONE http=200 bytes=419579  pending=0 rate=40/min avg=233539B
+{
+  "command": "crawl",
+  "kinds": [
+    "DISCOVER_DAY",
+    "INSTRUMENT_INFO",
+    "DAILY_HISTORY",
+    "TICKS"
+  ],
+  "queued": null,
+  "processed": 4,
+  "failed": 1,
+  "blocked": false,
+  "postProcess": [],
+  "measurements": {
+    "elapsedMinutes": 0.1,
+    "requestsPerMinute": 40,
+    "avgBytesPerResponse": 233539,
+    "pending": 0,
+    "etaHours": 0,
+    "etaDays": 0
+  },
+  "registry": {
+    "instruments": 10450,
+    "calls": 7289,
+    "puts": 3161,
+    "unlinked": 124,
+    "underlyings": 86
+  }
+}
+CRAWL_DONE exit=0

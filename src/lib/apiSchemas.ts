@@ -30,6 +30,9 @@ export const instrumentsQuery = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  /** Expiry relative to today in Tehran; absent means both expired and not-yet-expired. */
+  expiryState: z.enum(["active", "expired"]).optional(),
+  sort: z.enum(["symbol", "expiryAsc", "expiryDesc"]).default("symbol"),
   insCode: z.string().min(1).optional(),
   page: PAGE,
   pageSize: PAGE_SIZE,

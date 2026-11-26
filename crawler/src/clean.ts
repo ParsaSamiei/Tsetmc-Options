@@ -88,6 +88,29 @@ async function listTickFiles(
   return { files, skipped };
 }
 
+/**
+ * How many files `cleanTicks` will process for a range, without loading them. Mirrors the
+ * `listTickFiles` filter (TICKS, httpStatus 200, a known instrument, a non-null date) so the
+ * progress total named up front matches the work actually done.
+ */
+export async function countTickFiles(
+  prisma: PrismaClient,
+  range?: { from?: string; to?: string },
+): Promise<number> {
+  const { from, to } = dayRange(range);
+  const rows = await prisma.$queryRaw<{ n: bigint }[]>`
+    SELECT count(*)::bigint AS n
+    FROM "RawFile" r
+    JOIN "Instrument" i ON i."insCode" = r."insCode"
+    WHERE r."kind" = 'TICKS'
+      AND r."httpStatus" = 200
+      AND r."date" IS NOT NULL
+      AND (${from ?? null}::timestamptz IS NULL OR r."date" >= ${from ?? null})
+      AND (${to ?? null}::timestamptz IS NULL OR r."date" <= ${to ?? null})
+  `;
+  return Number(rows[0]?.n ?? 0);
+}
+
 async function dailyCounts(
   prisma: PrismaClient,
   instrumentIds: number[],
@@ -119,6 +142,8 @@ export async function cleanTicks(opts: {
   dryRun: boolean;
   sessionStart?: number;
   sessionEnd?: number;
+  /** called once per file as it finishes, so a caller can report live progress */
+  onFile?: () => void;
 }): Promise<CleanSummary> {
   const summary: CleanSummary = {
     filesRead: 0,
@@ -164,6 +189,7 @@ export async function cleanTicks(opts: {
         summary.byStatus[status] = (summary.byStatus[status] ?? 0) + 1;
         summary.ticksWritten += cleaned.ticks.length;
         summary.ticksRejected += cleaned.rejectedTotal;
+        opts.onFile?.();
         continue;
       }
 
@@ -244,6 +270,7 @@ export async function cleanTicks(opts: {
           summary.reasons[reason] = (summary.reasons[reason] ?? 0) + count;
         }
       }
+      opts.onFile?.();
     }
   } finally {
     client.release();

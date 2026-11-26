@@ -1,0 +1,53 @@
+=== CLEAN 2026-11-17 ===
+{
+  "command": "clean",
+  "dryRun": false,
+  "filesRead": 448,
+  "filesSkippedNoInstrument": 0,
+  "ticksWritten": 270951,
+  "ticksRejected": 40,
+  "byStatus": {
+    "OK": 448
+  },
+  "missingRaw": 0,
+  "reasons": {
+    "canceled": 40
+  },
+  "notes": []
+}
+=== CANDLES 2026-11-17 ===
+{
+  "command": "candles",
+  "dryRun": false,
+  "summaries": [
+    {
+      "timeframe": "M1",
+      "dryRun": false,
+      "instruments": 448,
+      "buckets": 21759,
+      "rowsWritten": 21759
+    },
+    {
+      "timeframe": "M5",
+      "dryRun": false,
+      "instruments": 448,
+      "buckets": 7789,
+      "rowsWritten": 7789
+    },
+    {
+      "timeframe": "M15",
+      "dryRun": false,
+      "instruments": 448,
+      "buckets": 3609,
+      "rowsWritten": 3609
+    },
+    {
+      "timeframe": "H1",
+      "dryRun": false,
+      "instruments": 448,
+      "buckets": 1381,
+      "rowsWritten": 1381
+    }
+  ]
+}
+POST_DONE exit=0

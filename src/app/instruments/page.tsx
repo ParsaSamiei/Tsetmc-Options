@@ -32,7 +32,9 @@ async function List({ searchParams }: { searchParams: Search }) {
     if (typeof value === "string" && value !== "") flat[key] = value;
   }
   const parsed = instrumentsQuery.safeParse(flat);
-  const input = parsed.success ? parsed.data : { page: 1, pageSize: 50 };
+  const input = parsed.success
+    ? parsed.data
+    : { page: 1, pageSize: 50, sort: "symbol" as const };
 
   const [page, underlyings] = await Promise.all([
     listInstruments(prisma, input),
@@ -169,6 +171,46 @@ async function List({ searchParams }: { searchParams: Search }) {
               />
             </div>
 
+            <div>
+              <label className={LABEL} htmlFor="expiryState">
+                {fa.instruments.expiryState}
+              </label>
+              <select
+                id="expiryState"
+                name="expiryState"
+                className={FIELD}
+                defaultValue={input.expiryState ?? ""}
+              >
+                <option value="">{fa.instruments.expiryStateAll}</option>
+                <option value="active">
+                  {fa.instruments.expiryStateActive}
+                </option>
+                <option value="expired">
+                  {fa.instruments.expiryStateExpired}
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label className={LABEL} htmlFor="sort">
+                {fa.instruments.sort}
+              </label>
+              <select
+                id="sort"
+                name="sort"
+                className={FIELD}
+                defaultValue={input.sort ?? "symbol"}
+              >
+                <option value="symbol">{fa.instruments.sortSymbol}</option>
+                <option value="expiryAsc">
+                  {fa.instruments.sortExpiryAsc}
+                </option>
+                <option value="expiryDesc">
+                  {fa.instruments.sortExpiryDesc}
+                </option>
+              </select>
+            </div>
+
             <div className="flex flex-wrap items-end gap-3 sm:col-span-2 lg:col-span-4">
               <button
                 type="submit"
@@ -235,7 +277,12 @@ async function List({ searchParams }: { searchParams: Search }) {
               },
               {
                 key: "expiry",
-                header: fa.instruments.expiry,
+                header:
+                  input.sort === "expiryAsc"
+                    ? `${fa.instruments.expiry} ↑`
+                    : input.sort === "expiryDesc"
+                      ? `${fa.instruments.expiry} ↓`
+                      : fa.instruments.expiry,
                 cell: (row) =>
                   row.expiry ? formatJalali(row.expiry) : fa.contract.unknown,
               },

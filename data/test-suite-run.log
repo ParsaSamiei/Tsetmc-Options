@@ -1,0 +1,41 @@
+ ✓ src/lib/classify.test.ts (11 tests) 21ms
+ ✓ src/lib/underlying.test.ts (2 tests) 33ms
+ ✓ crawler/src/discover.test.ts (5 tests) 32ms
+ ✓ crawler/src/fixtureReport.test.ts (1 test) 20ms
+ ✓ crawler/src/ticks.test.ts (3 tests) 19ms
+ ✓ src/lib/crawlProgress.test.ts (12 tests) 5ms
+BLOCKED: HTTP 429 from TICKS:999995:20261017. The crawl stopped. Tell the course mentor; do not retry aggressively, and never use proxies or IP rotation.
+ ✓ src/lib/cookbook.test.ts (17 tests) 18ms
+ ✓ crawler/src/rawStore.test.ts (1 test) 8ms
+ ✓ src/lib/plan.test.ts (3 tests) 10ms
+ ✓ src/lib/api.test.ts (9 tests) 6ms
+ ✓ src/lib/parse.test.ts (12 tests) 6ms
+ ✓ crawler/src/daily.test.ts (3 tests) 7ms
+post-processing failed (the crawl itself is safe): candle rebuild cancelled
+ ✓ crawler/src/work.test.ts (12 tests) 2197ms
+   ✓ persists a tripped breaker into the control row so the UI can show and clear it  862ms
+ ✓ crawler/src/progress.test.ts (6 tests) 5ms
+ ✓ src/lib/markdown.test.ts (14 tests) 4ms
+ ✓ src/lib/clean.test.ts (12 tests) 14ms
+ ✓ src/lib/time.test.ts (13 tests) 7ms
+ ✓ src/lib/schedule.test.ts (6 tests) 3ms
+ ✓ src/lib/candles.test.ts (7 tests) 2ms
+ ✓ crawler/src/worker.test.ts (6 tests) 2ms
+ ✓ src/lib/qualityNoteFa.test.ts (5 tests) 7ms
+ ✓ src/lib/guards.test.ts (5 tests) 7ms
+ ✓ src/lib/qualityNotes.test.ts (3 tests) 2ms
+ ✓ src/lib/postProgress.test.ts (9 tests) 6ms
+ ✓ src/lib/dates.test.ts (2 tests) 2ms
+ ✓ src/lib/env.test.ts (2 tests) 4ms
+ ✓ crawler/src/queue.test.ts (2 tests) 6ms
+ ✓ crawler/src/runJob.test.ts (7 tests) 3ms
+ ✓ crawler/src/ingest.test.ts (4 tests) 4459ms
+   ✓ rebuilds instruments, bars, ticks, quality and candles from raw  3341ms
+   ✓ indexes a kept failure body as httpStatus 0 so the cleaner skips it  913ms
+
+ Test Files  39 passed (39)
+      Tests  282 passed (282)
+   Start at  23:18:25
+   Duration  4.95s (transform 784ms, setup 0ms, collect 3.05s, tests 13.27s, environment 4ms, prepare 2.37s)
+
+SUITE_DONE exit=0

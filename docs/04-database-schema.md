@@ -149,16 +149,18 @@ enum CrawlDesiredState {
 }
 
 // Single row (id = 1, created by the first migration/seed). The web UI writes desiredState;
-// the worker obeys it and writes the heartbeat and its current state.
+// the worker obeys it and writes the heartbeat, its current state, and postProgress while an
+// offline clean/candle pass runs (the status API turns that into the ETA shown on the crawl page).
 model CrawlControl {
   id            Int               @id                  // always 1
   desiredState  CrawlDesiredState @default(PAUSED)
   kinds         JobKind[]                              // job kinds the worker may process
   blocked       Boolean           @default(false)      // circuit breaker tripped
   blockedReason String?
-  workerState   String?    // RUNNING, PAUSED, IDLE_SCHEDULE, IDLE_MARKET_HOURS, BLOCKED, DISK_LOW
+  workerState   String?    // RUNNING, PAUSED, IDLE_SCHEDULE, IDLE_MARKET_HOURS, IDLE_QUEUE, POST_PROCESSING, BLOCKED, DISK_LOW
   currentJobKey String?
   heartbeatAt   DateTime?
+  postProgress  Json?      // pace of the offline clean/candle pass; null when no pass is running
   updatedAt     DateTime          @updatedAt
 }
 

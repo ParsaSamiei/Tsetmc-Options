@@ -134,6 +134,9 @@ model CrawlControl {
   workerState   String?
   currentJobKey String?
   heartbeatAt   DateTime?
+  /// Live progress of the offline post-processing pass (clean + candles), written by the worker
+  /// and read by the status API to estimate time remaining. Null when no pass is running.
+  postProgress  Json?
   updatedAt     DateTime          @updatedAt
 }
 

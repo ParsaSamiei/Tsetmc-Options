@@ -197,6 +197,17 @@ RETURNING *;
 - **Post-processing** — the clean/candles/re-plan pass after a drain — can run for tens of minutes
   with no job to claim. It keeps writing a `POST_PROCESSING` heartbeat, because the UI treats a
   heartbeat older than 30 s as a dead worker; without it a busy worker is reported as not running.
+  While it runs, the worker also publishes its pace into `CrawlControl.postProgress` (a JSON column,
+  the only channel between the worker process and the web app): the current stage, and for `clean`
+  and `candles` a `done`/`total` count plus the active milliseconds spent. `clean` counts raw tick
+  files; `candles` counts rebuild steps (one per timeframe per contiguous day-run). The totals are
+  named once up front (`countTickFiles` mirrors the cleaner's filter, so the count matches the work),
+  and the elapsed time is banked per stage on every transition so interleaved runs cannot distort a
+  stage's pace. Writes are throttled to ~2 s and fire-and-forget — a failed write never interrupts the
+  rebuild — and the column is cleared in a `finally` when the pass ends, so the crawl page shows an
+  ETA only while a pass is actually running. The status API turns the pace into a per-stage and
+  overall estimate (`remaining × ms per unit`); a stage with no finished unit yet reads as "unknown"
+  rather than a guessed number. The same reporting wraps the startup repair of stranded days.
 - **Start** from the UI only flips `desiredState` to `RUNNING`. The worker process itself must be
   running (`npm run dev` starts one next to the web app, or `caffeinate -i npm run crawler -- work`,
   or the Docker `crawler` service). If it is not, the UI says so and shows the command; the queue

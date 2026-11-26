@@ -7,7 +7,12 @@ import { EnqueueForm } from "@/components/EnqueueForm";
 import { Button, ErrorState } from "@/components/States";
 import { Skeleton } from "@/components/Skeleton";
 import { fa } from "@/lib/fa";
-import { formatNumber, formatTehranTime } from "@/lib/time";
+import {
+  formatDuration,
+  formatJalali,
+  formatNumber,
+  formatTehranTime,
+} from "@/lib/time";
 
 /**
  * Declared locally on purpose: `@/lib/queries/crawlStatus` reaches for `node:fs` and Prisma, and a
@@ -23,6 +28,32 @@ type Status = {
     blocked: boolean;
     blockedReason: string | null;
     kinds: string[];
+    postProgress: {
+      stage: "clean" | "candles" | "maintenance";
+      startedAt: string;
+      updatedAt: string;
+      clean: { done: number; total: number };
+      candles: { done: number; total: number };
+      eta: {
+        clean: number | null;
+        candles: number | null;
+        total: number | null;
+      };
+    } | null;
+  } | null;
+  crawlProgress: {
+    windowMinutes: number;
+    kinds: {
+      kind: string;
+      done: number;
+      remaining: number;
+      total: number;
+      ratePerMinute: number;
+      etaSec: number | null;
+    }[];
+    etaSec: number | null;
+    dateFrom: string | null;
+    dateTo: string | null;
   } | null;
   queue: { kind: string; status: string; count: number }[];
   pending: number;
@@ -88,11 +119,31 @@ function statusLabel(status: string): string {
   return table[status] ?? status;
 }
 
-function Measure({ label, value }: { label: string; value: string }) {
+/**
+ * `min-w-0` lets the cell shrink inside the grid instead of being pushed wide by its content;
+ * `ltr` renders long ASCII tokens (job keys) left-to-right and breakable so they wrap inside the
+ * cell on phones rather than overflowing the page.
+ */
+function Measure({
+  label,
+  value,
+  ltr = false,
+}: {
+  label: string;
+  value: string;
+  ltr?: boolean;
+}) {
   return (
-    <div>
+    <div className="min-w-0">
       <dt className="text-text-muted text-xs leading-[18px]">{label}</dt>
-      <dd className="text-text mt-1 text-[20px] leading-[28px] font-medium tabular-nums">
+      <dd
+        dir={ltr ? "ltr" : undefined}
+        className={
+          ltr
+            ? "text-text mt-1 text-start text-[13px] leading-[20px] font-medium break-all tabular-nums"
+            : "text-text mt-1 text-[20px] leading-[28px] font-medium tabular-nums"
+        }
+      >
         {value}
       </dd>
     </div>
@@ -144,6 +195,246 @@ const failureColumns: Column<Status["recentFailures"][number]>[] = [
   },
   { key: "error", header: fa.crawl.error, cell: (row) => row.lastError ?? "—" },
 ];
+
+type PostProgress = NonNullable<NonNullable<Status["control"]>["postProgress"]>;
+
+const STAGE_LABELS: Record<PostProgress["stage"], string> = {
+  clean: fa.crawl.postStageClean,
+  candles: fa.crawl.postStageCandles,
+  maintenance: fa.crawl.postStageMaintenance,
+};
+
+/** null is an honest "not measured yet"; a completed stage reads "done", not "۰ ثانیه". */
+function etaLabel(sec: number | null, complete: boolean): string {
+  if (complete) return fa.crawl.postEtaDone;
+  if (sec === null) return fa.crawl.postEtaUnknown;
+  return formatDuration(sec);
+}
+
+function StageBar({
+  label,
+  unit,
+  done,
+  total,
+  etaSec,
+  active,
+  hint,
+}: {
+  label: string;
+  unit: string;
+  done: number;
+  total: number;
+  etaSec: number | null;
+  active: boolean;
+  hint?: string;
+}) {
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const complete = total > 0 && done >= total;
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span
+          className={`text-sm leading-[22px] ${
+            active ? "text-accent font-medium" : "text-text"
+          }`}
+        >
+          {label}
+        </span>
+        <span className="text-text-muted text-xs leading-[18px] tabular-nums">
+          {formatNumber(done)} {fa.units.of} {formatNumber(total)} {unit}
+        </span>
+      </div>
+      <div
+        dir="ltr"
+        role="progressbar"
+        aria-label={label}
+        aria-valuenow={done}
+        aria-valuemin={0}
+        aria-valuemax={total}
+        className="bg-surface-raised mt-2 h-2 w-full overflow-hidden rounded-full"
+      >
+        <div
+          className="bg-accent h-full rounded-full transition-[width] duration-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-3">
+        <span className="text-text-muted text-xs leading-[18px]">
+          {fa.crawl.postEta}
+        </span>
+        <span className="text-text text-xs leading-[18px] tabular-nums">
+          {etaLabel(etaSec, complete)}
+        </span>
+      </div>
+      {hint ? (
+        <p className="text-text-muted mt-1 text-xs leading-[18px] tabular-nums">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The offline clean/candle rebuild reports its pace into the control row; this turns that into two
+ * progress bars and a pace-based ETA. It only renders while a pass is actually running (the worker
+ * clears the column when the pass ends), and it says "unknown" rather than guessing until a stage
+ * has finished its first unit.
+ */
+function PostProgressSection({
+  progress,
+  workerAlive,
+}: {
+  progress: PostProgress;
+  workerAlive: boolean;
+}) {
+  const cleanComplete =
+    progress.clean.total > 0 && progress.clean.done >= progress.clean.total;
+  const candlesComplete =
+    progress.candles.total > 0 &&
+    progress.candles.done >= progress.candles.total;
+
+  let overall: string;
+  if (progress.stage === "maintenance") {
+    // The measured stages are done; what remains is the short un-estimated maintenance tail.
+    overall = fa.crawl.postStageMaintenance;
+  } else if (cleanComplete && candlesComplete) {
+    overall = fa.crawl.postEtaDone;
+  } else {
+    overall = etaLabel(progress.eta.total, false);
+  }
+
+  return (
+    <section className="border-border bg-surface rounded-panel border p-4">
+      <h2 className="text-text text-[20px] leading-[28px] font-medium">
+        {fa.crawl.postProgressTitle}
+      </h2>
+      <p className="text-text-muted mt-1 text-sm leading-[22px]">
+        {fa.crawl.postProgressIntro}
+      </p>
+
+      {!workerAlive ? (
+        <p role="alert" className="text-warn mt-3 text-sm leading-[22px]">
+          {fa.crawl.postStale}
+        </p>
+      ) : null}
+
+      <p className="text-text mt-4 text-sm leading-[22px]">
+        {fa.crawl.postStageNow}:{" "}
+        <span className="text-accent font-medium">
+          {STAGE_LABELS[progress.stage]}
+        </span>
+      </p>
+
+      <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+        <StageBar
+          label={fa.crawl.postStageClean}
+          unit={fa.crawl.postFiles}
+          done={progress.clean.done}
+          total={progress.clean.total}
+          etaSec={progress.eta.clean}
+          active={progress.stage === "clean"}
+        />
+        <StageBar
+          label={fa.crawl.postStageCandles}
+          unit={fa.crawl.postSteps}
+          done={progress.candles.done}
+          total={progress.candles.total}
+          etaSec={progress.eta.candles}
+          active={progress.stage === "candles"}
+        />
+      </div>
+
+      <dl className="border-border mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t pt-4 sm:grid-cols-3">
+        <Measure label={fa.crawl.postTotalEta} value={overall} />
+        <Measure
+          label={fa.crawl.postStartedAt}
+          value={formatTehranTime(new Date(progress.startedAt))}
+        />
+        <Measure
+          label={fa.crawl.postUpdatedAt}
+          value={formatTehranTime(new Date(progress.updatedAt))}
+        />
+      </dl>
+
+      <p className="text-text-muted mt-4 text-xs leading-[18px]">
+        {fa.crawl.postPaceNote}
+      </p>
+    </section>
+  );
+}
+
+type CrawlProgress = NonNullable<Status["crawlProgress"]>;
+
+/**
+ * Per-kind fetch progress: how many jobs of each kind are done versus still open, and how long the
+ * remainder takes at that kind's observed request rate. Derived from the queue and the crawl-log
+ * tail, so it is live without any worker cooperation; a kind with open jobs but no recent
+ * completion shows "unknown" rather than a guess.
+ */
+function CrawlProgressSection({ progress }: { progress: CrawlProgress }) {
+  const overallComplete = progress.kinds.every((row) => row.remaining === 0);
+  const overall = overallComplete
+    ? fa.crawl.postEtaDone
+    : etaLabel(progress.etaSec, false);
+  return (
+    <section className="border-border bg-surface rounded-panel border p-4">
+      <h2 className="text-text text-[20px] leading-[28px] font-medium">
+        {fa.crawl.crawlProgressTitle}
+      </h2>
+      <p className="text-text-muted mt-1 text-sm leading-[22px]">
+        {fa.crawl.crawlProgressIntro}
+      </p>
+
+      {progress.dateFrom && progress.dateTo ? (
+        <p className="text-text mt-3 text-sm leading-[22px]">
+          {fa.crawl.crawlSpan}:{" "}
+          <span className="text-accent font-medium tabular-nums">
+            {fa.units.of} <bdi>{formatJalali(new Date(progress.dateFrom))}</bdi>
+            {progress.dateFrom !== progress.dateTo ? (
+              <>
+                {" "}
+                {fa.crawl.crawlSpanTo}{" "}
+                <bdi>{formatJalali(new Date(progress.dateTo))}</bdi>
+              </>
+            ) : null}
+          </span>
+        </p>
+      ) : null}
+
+      <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
+        {progress.kinds.map((row) => (
+          <StageBar
+            key={row.kind}
+            label={kindLabel(row.kind)}
+            unit={fa.crawl.crawlJobUnit}
+            done={row.done}
+            total={row.total}
+            etaSec={row.etaSec}
+            active={row.remaining > 0}
+            hint={
+              row.remaining > 0 && row.ratePerMinute > 0
+                ? `${formatNumber(row.ratePerMinute)} ${fa.units.requestsPerMinute}`
+                : undefined
+            }
+          />
+        ))}
+      </div>
+
+      <dl className="border-border mt-5 grid grid-cols-1 gap-x-6 gap-y-4 border-t pt-4 sm:grid-cols-2">
+        <Measure label={fa.crawl.postTotalEta} value={overall} />
+        <Measure
+          label={fa.crawl.crawlWindow}
+          value={`${formatNumber(progress.windowMinutes)} ${fa.units.minutes}`}
+        />
+      </dl>
+
+      <p className="text-text-muted mt-4 text-xs leading-[18px]">
+        {fa.crawl.crawlPaceNote}
+      </p>
+    </section>
+  );
+}
 
 export function CrawlPanel() {
   const [status, setStatus] = useState<Status | null>(null);
@@ -304,6 +595,7 @@ export function CrawlPanel() {
           />
           <Measure
             label={fa.crawl.currentJob}
+            ltr
             value={
               workerAlive ? (control?.currentJobKey ?? fa.crawl.idle) : "—"
             }
@@ -380,6 +672,17 @@ export function CrawlPanel() {
           </div>
         ) : null}
       </section>
+
+      {status.crawlProgress ? (
+        <CrawlProgressSection progress={status.crawlProgress} />
+      ) : null}
+
+      {control?.postProgress ? (
+        <PostProgressSection
+          progress={control.postProgress}
+          workerAlive={workerAlive}
+        />
+      ) : null}
 
       <EnqueueForm onEnqueued={load} />
 

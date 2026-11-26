@@ -17,6 +17,12 @@ import {
 import { freeDiskGb } from "@/lib/guards";
 import { parseSchedule, formatSchedule } from "@/lib/schedule";
 import { jobCounts, pendingJobCount, recentFailures } from "@/lib/queue";
+import {
+  parsePostProgress,
+  postEtaSec,
+  type PostStage,
+} from "@/lib/postProgress";
+import { buildCrawlProgress, type CrawlProgress } from "@/lib/crawlProgress";
 
 export type CrawlStatus = {
   control: {
@@ -28,7 +34,22 @@ export type CrawlStatus = {
     blocked: boolean;
     blockedReason: string | null;
     kinds: JobKind[];
+    /** Pace of the offline clean/candle rebuild, with per-stage and overall ETA in seconds. */
+    postProgress: {
+      stage: PostStage;
+      startedAt: string;
+      updatedAt: string;
+      clean: { done: number; total: number };
+      candles: { done: number; total: number };
+      eta: {
+        clean: number | null;
+        candles: number | null;
+        total: number | null;
+      };
+    } | null;
   } | null;
+  /** Per-kind fetch progress (cumulative done vs still-open) and observed-rate ETA; null if nothing planned. */
+  crawlProgress: CrawlProgress | null;
   queue: { kind: JobKind; status: string; count: number }[];
   pending: number;
   rate: {
@@ -67,6 +88,13 @@ export async function crawlStatus(
   const pending = await pendingJobCount(prisma, ALL_JOB_KINDS);
   const lines: JobLogLine[] = readRecentCrawlLog(logDir);
   const snap = snapshotFromLines(lines, pending, now.getTime());
+  const progress = parsePostProgress(control?.postProgress);
+  const counts = await jobCounts(prisma);
+  // The calendar span of the planned crawl: identity jobs carry no date, the rest do.
+  const dateSpan = await prisma.crawlJob.aggregate({
+    _min: { date: true },
+    _max: { date: true },
+  });
 
   return {
     control: control
@@ -81,9 +109,29 @@ export async function crawlStatus(
           blocked: control.blocked,
           blockedReason: control.blockedReason,
           kinds: control.kinds,
+          postProgress: progress
+            ? {
+                stage: progress.stage,
+                startedAt: progress.startedAt,
+                updatedAt: progress.updatedAt,
+                clean: {
+                  done: progress.clean.done,
+                  total: progress.clean.total,
+                },
+                candles: {
+                  done: progress.candles.done,
+                  total: progress.candles.total,
+                },
+                eta: postEtaSec(progress),
+              }
+            : null,
         }
       : null,
-    queue: await jobCounts(prisma),
+    crawlProgress: buildCrawlProgress(counts, lines, {
+      from: dateSpan._min.date,
+      to: dateSpan._max.date,
+    }),
+    queue: counts,
     pending,
     rate: {
       requestsPerMinute: snap.requestsPerMinute,
