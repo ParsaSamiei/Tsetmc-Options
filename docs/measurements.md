@@ -242,3 +242,25 @@ database was never reachable from it. Full procedure and results are in
 | Page render time, seeded data        | 0.011–0.115 s for `/`, `/instruments`, `/quality`, `/chain`, `/crawl`               |
 | Free disk during the build           | 14 GB → 9.4 GB (build cache ~4.9 GB), back to 13 GB after `docker builder prune -f` |
 | First attempt                        | failed: build-time prerender needed a database — fixed with `force-dynamic`         |
+
+## Aban + Azar repair attempt (2026-11-27)
+
+Range: 1405/08/01–1405/09/30 (2026-10-23–2026-11-25), 247 contract-days that were `MISMATCH` or
+`MISSING_RAW` after the 26 November crawls. `scripts/repairQuality.ts` gained `--from`/`--to` so a
+repair can be scoped to one range instead of the whole database; it asks each broken day once,
+stores the raw only when the answer is better, and re-cleans that day.
+
+| Item                               | Value                                                                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Targets                            | 247 contract-days in the range                                                                                     |
+| Improved to `OK`                   | 26 (10-28: 1, 11-16: 2, 11-17: 6, 11-18: 13, 11-21: 4)                                                             |
+| Stopped by the 20-non-answer guard | twice, on 2026-11-21 and again on 2026-11-22                                                                       |
+| Second pass (11-22 → 11-25)        | 0 improved, 20 non-answers; stopped                                                                                |
+| Remaining non-OK in the range      | 221 contract-days (11-14: 2, 11-15: 3, 11-16: 7, 11-17: 4, 11-21: 26, 11-22: 22, 11-23: 22, 11-24: 31, 11-25: 104) |
+
+The upstream API was down during the second pass: known-good tick URLs timed out while
+`main.tsetmc.com` still returned HTTP 200, and the repair log is dominated by nginx 502 pages.
+No 403/429/captcha was seen and the circuit breaker did not trip — this is a server outage, not a
+block. Per docs/00 rule 3 the fetches were stopped, not retried aggressively. Candles were rebuilt
+for the range and the quality exports were refreshed afterwards. The remaining days need another
+pass when the site answers again; the repair script is idempotent and safe to rerun.

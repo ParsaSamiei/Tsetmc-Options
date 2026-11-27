@@ -27,7 +27,9 @@ import { ticksRelative, writeGzipAtomic } from "../crawler/src/rawStore";
  * already has, or the same count for a day whose raw is an error page. A worse or empty answer
  * never overwrites good data — the day keeps its raw, its ticks and its report, and is logged.
  *
- * Run: `npx tsx scripts/repairQuality.ts [--limit N] [--dry-run]` (env from `.env`).
+ * `--from`/`--to` (Gregorian, inclusive) scope the repair to one range, e.g. Aban + Azar:
+ * `npx tsx scripts/repairQuality.ts --from 2026-10-23 --to 2026-11-25 [--limit N] [--dry-run]`.
+ * Env from `.env`. Without a range it repairs every broken day in the database.
  */
 
 const LOG_PATH = path.join(process.cwd(), "data", "repair-quality.log");
@@ -49,7 +51,10 @@ function log(line: string): void {
 }
 
 /** MISMATCH reports plus FAILED tick jobs, merged into one list of contract-days. */
-async function loadTargets(): Promise<Target[]> {
+async function loadTargets(scope: {
+  from?: string;
+  to?: string;
+}): Promise<Target[]> {
   const rows = await prisma.$queryRaw<
     {
       instrumentId: number;
@@ -81,6 +86,8 @@ async function loadTargets(): Promise<Target[]> {
     LEFT JOIN "QualityReport" q ON q."instrumentId" = i.id AND q.date = bad.date
     LEFT JOIN "RawFile" r ON r.kind = 'TICKS' AND r."insCode" = i."insCode" AND r.date = bad.date
     LEFT JOIN "CrawlJob" j ON j.kind = 'TICKS' AND j."insCode" = i."insCode" AND j.date = bad.date
+    WHERE (${scope.from ?? null}::date IS NULL OR bad.date::date >= ${scope.from ?? null}::date)
+      AND (${scope.to ?? null}::date IS NULL OR bad.date::date <= ${scope.to ?? null}::date)
     ORDER BY bad.date, i."insCode"
   `;
   return rows.map((row) => ({
@@ -110,10 +117,11 @@ async function main(): Promise<void> {
     delayMs: config.REQUEST_DELAY_MS,
   });
 
-  const targets = await loadTargets();
+  const targets = await loadTargets({ from: flags.from, to: flags.to });
   const slice = flags.limit ? targets.slice(0, flags.limit) : targets;
   log(
     `repair start: ${slice.length} of ${targets.length} contract-days` +
+      ` from ${flags.from ?? "the beginning"} to ${flags.to ?? "the latest"}` +
       `${flags.dryRun ? " (dry run: fetch and compare only)" : ""}`,
   );
 
